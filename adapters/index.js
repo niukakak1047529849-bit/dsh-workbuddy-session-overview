@@ -314,24 +314,46 @@ export const kimiAdapter = {
 
 export const ADAPTERS = [dshAdapter, workbuddyAdapter, qwenAdapter, doubaoAdapter, kimiAdapter];
 
+const CLOUD_AUTH_SOURCES = new Set(['doubao', 'kimi', 'qwen']);
+
 // Collect from every adapter independently; one failure never blocks others.
-export function collectSessions(home = os.homedir()) {
+export function collectSessions(home = os.homedir(), options = {}) {
   const generatedAt = Date.now();
+  const authorized = options.authorizedSources instanceof Set
+    ? options.authorizedSources
+    : new Set(options.authorizedSources || []);
   const bySource = {};
   const sessions = [];
   const errors = [];
   const sources = [];
   for (const adapter of ADAPTERS) {
     const detected = adapter.detect(home);
-    sources.push({ id: adapter.id, label: adapter.label, color: adapter.color, detected });
+    const entry = {
+      id: adapter.id,
+      label: adapter.label,
+      color: adapter.color,
+      detected,
+      requiresAuth: CLOUD_AUTH_SOURCES.has(adapter.id),
+      authorized: authorized.has(adapter.id),
+      hiddenCloud: 0
+    };
+    sources.push(entry);
     if (!detected) {
       bySource[adapter.id] = [];
       continue;
     }
     try {
       const rows = adapter.read(home);
-      bySource[adapter.id] = rows;
-      sessions.push(...rows);
+      const visible = [];
+      for (const row of rows) {
+        if (row.cloudCached && !authorized.has(row.source)) {
+          entry.hiddenCloud++;
+          continue;
+        }
+        visible.push(row);
+      }
+      bySource[adapter.id] = visible;
+      sessions.push(...visible);
     } catch (error) {
       bySource[adapter.id] = [];
       errors.push(`${adapter.label}: ${error && error.message ? error.message : String(error)}`);
