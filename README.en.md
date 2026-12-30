@@ -2,7 +2,7 @@
 
 [中文说明](README.md)
 
-A DeepSeek Harness (DSH) bundle that adds a **Session Overview** entry to the sidebar. It merges sessions from multiple local AI assistants into one read-only list with colored source badges, source tabs, keyword search, sorting, refresh, and copy-ID.
+A DeepSeek Harness (DSH) bundle that adds a **Session Overview** entry to the sidebar. It merges sessions from multiple local AI assistants into one read-only list with colored source badges, multi-select source filters, a grouped-by-source / mixed-timeline view switch, keyword search, sorting, refresh, and copy-ID.
 
 ![Two local session sources merged into one badge-labeled sidebar list](docs/preview.png)
 
@@ -23,7 +23,8 @@ Requires DSH `^0.4.0-rc.1` and Node `>=22.19.0` (for `node:sqlite`). No third-pa
 Click **Session Overview** in the left sidebar. The page loads on demand and offers:
 
 - Total / shown / per-source count chips with colored dots
-- Source tabs: All / DSH / WorkBuddy / Qwen / Doubao / Kimi; search across title, preview, directory, status, model and ID
+- Source tabs are multi-select: All / DSH / WorkBuddy / Qwen / Doubao / Kimi; pick any combination of sources (click All to show every source again); search across title, preview, directory, status, model and ID
+- View switch: **Timeline** (all selected sources mixed together by the chosen sort order) or **Group by source** (one section per source with its badge and count, sorted by the same rule)
 - Sort by last activity, creation time, or title
 - Cloud-cached rows carry a `Cloud cache` tag; refresh and copy session ID; **Back to conversation** returns to the chat panel
 - **Account authorization**: opens a dialog (also registered in DSH Settings → Authorizations) with **Open official sign-in**, **Signed in, confirm authorization**, and **Revoke** for Doubao / Kimi / Qwen Work. Unauthorized cloud caches are marked `pending auth` and are never copied or scanned.
@@ -44,6 +45,7 @@ Authorization records are stored as `grant` credentials in DSH's credential stor
 
 - IndexedDB/LevelDB scanning uses the built-in pure-JS read-only reader `adapters/leveldb.js` (including Snappy decompression); no native bindings, no writes.
 - The Kimi adapter decodes structured-clone `createdAt`/`updatedAt`/`ts` millisecond timestamps, merges temporary conversation records by canonical ID, and always decodes UTF-16LE from even-length buffers (avoiding a Node 24.19 heap-corruption crash).
+- The locally mirrored Doubao conversation list exposes bot metadata such as the bot name but no conversation title, so Doubao titles and timestamps remain heuristic and may fall back to placeholder titles or `—`.
 - Host routes `/plugins/dsh-workbuddy-session-overview/sessions` and `/plugin-dsh-workbuddy-session-overview/sessions` (legacy compatibility) accept loopback-only `GET` requests; authorization grant/revoke routes accept loopback-only `POST` requests. No remote requests or install scripts.
 - **Read-only**: the plugin never modifies, migrates or resumes sessions; listed sessions are for overview only.
 - **Cloud boundary**: cloud sessions are visible only when explicitly authorized and the corresponding desktop app is signed in and has mirrored its conversation list locally. A cloud-only conversation with no local cache cannot be read offline.
