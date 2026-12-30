@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session Overview",
-    "description": "Adds a Session Overview entry to the sidebar that merges local DSH and WorkBuddy sessions with source badges, filtering, search, sorting and ID copy. Read-only: it does not modify or migrate session data.",
+    "description": "Adds a Session Overview entry to the sidebar that merges DSH, WorkBuddy, Qwen Work, Doubao and Kimi sessions with colored source badges, multi-select source filters, grouped-by-source / mixed-timeline views, search, sorting, pagination, copy workspace path and open folder. Cloud caches are read only after you sign in with the official app and explicitly authorize, and authorization can be revoked anytime. Read-only: it never modifies or migrates session data.",
     "detail": "docs/DETAIL.md"
   }
 }
