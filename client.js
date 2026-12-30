@@ -60,7 +60,7 @@ window.__ModuleLoader__.load({
         authDone: '授权成功，已载入云端缓存会话。',
         authRevoked: '已撤销授权，云端缓存会话已隐藏。',
         authCancelled: '已取消授权。',
-        authNeeded: '条云端会话需要账号授权'
+        authNeeded: '待授权'
       },
       en: {
         title: 'Session Overview',
@@ -102,7 +102,7 @@ window.__ModuleLoader__.load({
         authDone: 'Authorized. Cloud-cached sessions are now loaded.',
         authRevoked: 'Revoked. Cloud-cached sessions are now hidden.',
         authCancelled: 'Authorization cancelled.',
-        authNeeded: 'cloud sessions need account authorization'
+        authNeeded: 'pending auth'
       }
     };
 
@@ -310,8 +310,8 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dsh-wbov-chip', key: s.id },
               h('span', { className: 'dsh-wbov-dot', style: { backgroundColor: s.color || '#8c8c8c' } }),
               s.label, ' ', h('strong', null, sessions.filter((r) => r.source === s.id).length),
-              s.hiddenCloud > 0
-                ? h('span', { title: t('authHidden'), style: { opacity: .7 } }, ` (+${s.hiddenCloud} ${t('authNeeded')})`)
+              s.pendingAuth
+                ? h('span', { title: t('authHidden'), style: { opacity: .7 } }, ` · ${t('authNeeded')}`)
                 : null
             )
           )
