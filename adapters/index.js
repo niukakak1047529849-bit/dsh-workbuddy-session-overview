@@ -403,7 +403,178 @@ export const kimiAdapter = {
   }
 };
 
-export const ADAPTERS = [dshAdapter, workbuddyAdapter, qwenAdapter, doubaoAdapter, kimiAdapter];
+// ---- Codex (local desktop/CLI sessions in SQLite) -----------------------
+function codexSecondsToMs(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return n > 1e12 ? Math.round(n) : Math.round(n * 1000);
+}
+
+function codexCwd(cwd) {
+  const s = String(cwd || '');
+  if (s.startsWith('\\\\?\\UNC\\')) return '\\\\' + s.slice(8);
+  if (s.startsWith('\\\\?\\')) return s.slice(4);
+  return s;
+}
+
+function codexMode(source) {
+  const s = String(source || '');
+  if (s.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(s);
+      if (parsed && parsed.subagent) return 'subagent';
+    } catch { /* keep raw source */ }
+  }
+  return s;
+}
+
+function latestCodexStateDb(dir) {
+  let best = '';
+  let bestVersion = -1;
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      const m = /^state_(\d+)\.sqlite$/.exec(name);
+      if (!m) continue;
+      const version = Number(m[1]);
+      if (version > bestVersion) {
+        bestVersion = version;
+        best = path.join(dir, name);
+      }
+    }
+  } catch { /* directory unreadable */ }
+  return best;
+}
+
+function readCodexStateThreads(src) {
+  return withTempCopy(src, (copy) => {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(copy, { readOnly: true });
+    try {
+      const hasThreads = db.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'threads'"
+      ).get();
+      if (!hasThreads) return [];
+      const cols = new Set(db.prepare('PRAGMA table_info(threads)').all().map((c) => c.name));
+      if (!cols.has('id')) return [];
+      const wanted = ['id', 'title', 'cwd', 'created_at', 'updated_at', 'source', 'model_provider', 'archived', 'first_user_message']
+        .filter((name) => cols.has(name));
+      return db.prepare(`SELECT ${wanted.join(', ')} FROM threads`).all();
+    } finally {
+      db.close();
+    }
+  });
+}
+
+function readCodexLocalCatalog(src) {
+  if (!fs.existsSync(src)) return [];
+  return withTempCopy(src, (copy) => {
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(copy, { readOnly: true });
+    try {
+      const hasCatalog = db.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'local_thread_catalog'"
+      ).get();
+      if (!hasCatalog) return [];
+      const cols = new Set(db.prepare('PRAGMA table_info(local_thread_catalog)').all().map((c) => c.name));
+      if (!cols.has('thread_id')) return [];
+      const wanted = ['thread_id', 'display_title', 'cwd', 'source_created_at', 'source_updated_at', 'source_kind', 'model_provider', 'host_id']
+        .filter((name) => cols.has(name));
+      const select = wanted.map((name) => `c.${name} AS ${name}`).join(', ');
+      const hasHosts = db.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'local_thread_catalog_hosts'"
+      ).get();
+      if (hasHosts && cols.has('host_id')) {
+        // Only threads hosted by this machine. Rows synced from a ChatGPT
+        // account (host_kind = 'chatgpt') are cloud-derived and stay hidden.
+        return db.prepare(
+          `SELECT ${select} FROM local_thread_catalog c`
+          + ' JOIN local_thread_catalog_hosts h ON h.host_id = c.host_id'
+          + " WHERE h.host_kind = 'local'"
+        ).all();
+      }
+      if (!cols.has('host_id')) return db.prepare(`SELECT ${select} FROM local_thread_catalog c`).all();
+      return db.prepare(`SELECT ${select} FROM local_thread_catalog c WHERE c.host_id = 'local'`).all();
+    } finally {
+      db.close();
+    }
+  });
+}
+
+export const codexAdapter = {
+  id: 'codex',
+  label: 'Codex',
+  color: '#0d9488',
+  detect(home) {
+    return fs.existsSync(path.join(home, '.codex'));
+  },
+  async read(home) {
+    const dir = path.join(home, '.codex');
+    if (!fs.existsSync(dir)) return [];
+    const out = new Map();
+    const stateDb = latestCodexStateDb(dir);
+    const threads = stateDb ? await readCodexStateThreads(stateDb) : [];
+    for (const row of threads) {
+      const id = String(row.id || '');
+      if (!id) continue;
+      const title = row.title || row.first_user_message || '';
+      const createdAt = codexSecondsToMs(row.created_at);
+      const updatedAt = codexSecondsToMs(row.updated_at) || createdAt;
+      out.set(id, {
+        id,
+        source: 'codex',
+        title: cleanTitle(title, `Codex 会话 ${id.slice(0, 8)}`),
+        preview: row.first_user_message && row.first_user_message !== title
+          ? String(row.first_user_message).slice(0, PREVIEW_LIMIT) : '',
+        cwd: codexCwd(row.cwd),
+        createdAt,
+        updatedAt,
+        status: Number(row.archived) ? 'archived' : 'completed',
+        mode: codexMode(row.source),
+        model: String(row.model_provider || ''),
+        cloudCached: false
+      });
+    }
+    const catalog = await readCodexLocalCatalog(path.join(dir, 'sqlite', 'codex.db'));
+    for (const row of catalog) {
+      const id = String(row.thread_id || '');
+      if (!id) continue;
+      const createdAt = codexSecondsToMs(row.source_created_at);
+      const updatedAt = codexSecondsToMs(row.source_updated_at);
+      const existing = out.get(id);
+      if (existing) {
+        if (!existing.createdAt && createdAt) existing.createdAt = createdAt;
+        const bestUpdated = Math.max(existing.updatedAt || 0, updatedAt || 0);
+        if (bestUpdated) existing.updatedAt = bestUpdated;
+        if (!existing.cwd && row.cwd) existing.cwd = codexCwd(row.cwd);
+        if (!existing.model && row.model_provider) existing.model = String(row.model_provider);
+        if (!existing.mode && row.source_kind) existing.mode = String(row.source_kind);
+        // A catalog title ending in an ellipsis is truncated upstream; prefer
+        // it only when no full title was available from the state database.
+        const catalogTitle = String(row.display_title || '').trim();
+        if ((!existing.title || existing.title.startsWith('Codex 会话 ')) && catalogTitle) {
+          existing.title = cleanTitle(catalogTitle, existing.title);
+        }
+        continue;
+      }
+      out.set(id, {
+        id,
+        source: 'codex',
+        title: cleanTitle(row.display_title, `Codex 会话 ${id.slice(0, 8)}`),
+        preview: '',
+        cwd: codexCwd(row.cwd),
+        createdAt,
+        updatedAt: updatedAt || createdAt,
+        status: 'completed',
+        mode: String(row.source_kind || ''),
+        model: String(row.model_provider || ''),
+        cloudCached: false
+      });
+    }
+    return [...out.values()];
+  }
+};
+
+export const ADAPTERS = [dshAdapter, workbuddyAdapter, qwenAdapter, doubaoAdapter, kimiAdapter, codexAdapter];
 
 const CLOUD_AUTH_SOURCES = new Set(['doubao', 'kimi', 'qwen']);
 // Sources that actually mirror cloud conversations into a local LevelDB cache.
