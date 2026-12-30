@@ -43,6 +43,7 @@ Host 通过 `adapters/` 下的可插拔只读适配器并发汇总各来源；�
 账号授权记录以 `grant` 凭据保存在 DSH 的 credentials 存储中（key 为 `dsh-workbuddy-session-overview/<source>`），仅用于决定本机云端缓存是否可读；插件**不收集账号、密码或令牌**，不代替登录，撤销后云端缓存会话立即重新隐藏。授权流程同样注册在 `ctx.authorization`，可在 DSH 的授权设置里使用。
 
 - IndexedDB/LevelDB 解析由 `adapters/leveldb.js` 内置纯 JS 只读扫描器完成（含 Snappy 解压），不依赖原生模块、不写回。
+- Kimi 适配器解析结构化克隆中的 `createdAt`/`updatedAt`/`ts` 毫秒时间戳、按 canonical ID 合并临时会话记录，并避免对奇数长度缓冲区做 UTF-16LE 解码（规避 Node 24.19 的堆损坏崩溃）。
 - Host 接口 `/plugins/dsh-workbuddy-session-overview/sessions`（及兼容旧客户端的 `/plugin-dsh-workbuddy-session-overview/sessions`）仅允许本机回环地址的 `GET` 请求；授权写入/撤销接口仅允许回环 `POST`；不发起外部网络请求、不含安装期脚本。
 - **只读**：不会修改、迁移或恢复任一侧的会话数据；列出的会话仅作总览展示，无法在 DSH 中直接继续。
 - **云端边界**：能否看到云端会话取决于是否已显式授权、对应桌面客户端是否已登录并把会话列表缓存到本机；若该应用只保留云端数据而没有本地缓存，离线只读插件无法获取。
