@@ -5,39 +5,217 @@
  * them through loopback-only, same-origin WebServer routes for the Client page.
  * SQLite and IndexedDB/LevelDB stores are always read from temporary snapshots
  * so a running app's exclusive lock never blocks or corrupts the source.
+ *
+ * Cloud-cached sessions are gated by an explicit account authorization stored in
+ * DSH's credential records via ctx.authorization / ctx.credentials. The plugin
+ * never collects vendor usernames or passwords.
  */
 import os from 'node:os';
 import { collectSessions } from './adapters/index.js';
 
-export const inject = ['webServer'];
+export const inject = ['webServer', 'authorization', 'credentials'];
 
+const SCOPE = 'dsh-workbuddy-session-overview';
 const ROUTE = '/plugins/dsh-workbuddy-session-overview/sessions';
 const LEGACY_ROUTE = '/plugin-dsh-workbuddy-session-overview/sessions';
+const AUTH_ROUTE = '/plugins/dsh-workbuddy-session-overview/authorization';
+const BEGIN_ROUTE = '/plugins/dsh-workbuddy-session-overview/authorization/begin';
+const REVOKE_ROUTE = '/plugins/dsh-workbuddy-session-overview/authorization/revoke';
+
+// Sources whose cloud conversations are mirrored into a local cache by their
+// official desktop app. Authorizing only unlocks reading that local cache.
+const AUTHORIZABLE = [
+  { id: 'doubao', label: '豆包', loginUrl: 'https://www.doubao.com/chat/' },
+  { id: 'kimi', label: 'Kimi', loginUrl: 'https://www.kimi.com/' },
+  { id: 'qwen', label: '通义千问', loginUrl: 'https://chat.qwen.ai/' }
+];
+const METHOD = 'official-login';
+
+function keyOf(source) {
+  return `${SCOPE}/${source}`;
+}
+
+function send(res, status, value) {
+  const body = JSON.stringify(value);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-length': Buffer.byteLength(body)
+  });
+  res.end(body);
+}
+
+function allowed(req) {
+  const remote = req.socket && req.socket.remoteAddress;
+  if (remote && !/^127\.|^::1$|^::ffff:127\./.test(remote)) return false;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+async function readBody(req) {
+  let raw = '';
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > 16384) throw new Error('request too large');
+  }
+  return raw ? JSON.parse(raw) : {};
+}
+
+async function readGrants(ctx) {
+  const grants = {};
+  for (const item of AUTHORIZABLE) {
+    try {
+      const record = await ctx.credentials.readRecord(keyOf(item.id));
+      const payload = record && record.kind === 'grant' && record.payload && typeof record.payload === 'object'
+        ? record.payload : {};
+      grants[item.id] = {
+        authorized: Boolean(record && record.kind === 'grant'),
+        authorizedAt: Number(payload.authorizedAt) || 0,
+        scope: payload.scope || 'local-cloud-cache'
+      };
+    } catch {
+      grants[item.id] = { authorized: false, authorizedAt: 0, scope: 'local-cloud-cache' };
+    }
+  }
+  return grants;
+}
+
+function authorizedSet(grants) {
+  return new Set(Object.keys(grants).filter((id) => grants[id] && grants[id].authorized));
+}
+
+function authSnapshot(grants) {
+  return {
+    items: AUTHORIZABLE.map((item) => ({
+      ...item,
+      method: METHOD,
+      grantsKey: keyOf(item.id),
+      authorized: Boolean(grants[item.id] && grants[item.id].authorized),
+      authorizedAt: grants[item.id] ? grants[item.id].authorizedAt : 0
+    }))
+  };
+}
 
 export function apply(ctx) {
-  const handler = (req, res) => {
-    if (req.method !== 'GET') {
-      res.writeHead(405, { 'content-type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ error: 'method not allowed' }));
-      return;
+  const registerFlows = () => {
+    const disposers = [];
+    for (const item of AUTHORIZABLE) {
+      const key = keyOf(item.id);
+      disposers.push(ctx.authorization.registerFlow({
+        key,
+        label: `${item.label} 账号授权`,
+        methods: [{ id: METHOD, label: '打开官方登录并授权' }],
+        async run(session) {
+          session.notify({
+            message: `请在 ${item.label} 官方客户端或网页完成登录，然后回到 DSH 点击「已完成登录，确认授权」`,
+            url: item.loginUrl
+          });
+          const answer = await session.prompt({
+            kind: 'select',
+            message: `是否确认授权读取 ${item.label} 已同步到本机的云端会话缓存？`,
+            options: [
+              { id: 'done', label: '已完成登录，确认授权' },
+              { id: 'cancel', label: '暂不授权' }
+            ]
+          });
+          if (answer !== 'done') throw new Error('AUTHORIZATION_DECLINED');
+          await ctx.credentials.modifyRecord(key, async () => ({
+            kind: 'grant',
+            payload: {
+              source: item.id,
+              scope: 'local-cloud-cache',
+              method: METHOD,
+              version: 1,
+              authorizedAt: Date.now()
+            }
+          }));
+        }
+      }));
     }
-    const remote = req.socket && req.socket.remoteAddress;
-    if (remote && !/^127\.|^::1$|^::ffff:127\./.test(remote)) {
-      res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ error: 'loopback only' }));
-      return;
-    }
-    const body = JSON.stringify(collectSessions(os.homedir()));
-    res.writeHead(200, {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-      'content-length': Buffer.byteLength(body)
-    });
-    res.end(body);
+    return disposers;
   };
+
+  const sessionsHandler = async (req, res) => {
+    if (!allowed(req)) return send(res, 403, { error: 'loopback only' });
+    if (req.method !== 'GET') return send(res, 405, { error: 'method not allowed' });
+    try {
+      const grants = await readGrants(ctx);
+      const payload = collectSessions(os.homedir(), { authorizedSources: authorizedSet(grants) });
+      send(res, 200, { ...payload, authorization: authSnapshot(grants) });
+    } catch (error) {
+      send(res, 500, { error: error && error.message ? error.message : String(error) });
+    }
+  };
+
+  const authHandler = async (req, res) => {
+    if (!allowed(req)) return send(res, 403, { error: 'loopback only' });
+    if (req.method !== 'GET') return send(res, 405, { error: 'method not allowed' });
+    try {
+      const grants = await readGrants(ctx);
+      send(res, 200, { ...authSnapshot(grants), flows: ctx.authorization.list() });
+    } catch (error) {
+      send(res, 500, { error: error && error.message ? error.message : String(error) });
+    }
+  };
+
+  const beginHandler = async (req, res) => {
+    if (!allowed(req)) return send(res, 403, { error: 'loopback only' });
+    if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' });
+    try {
+      const body = await readBody(req);
+      const item = AUTHORIZABLE.find((entry) => entry.id === body.source);
+      if (!item) return send(res, 400, { error: 'unknown authorization source' });
+      const method = body.method || METHOD;
+      const notice = {
+        message: `请在 ${item.label} 官方客户端或网页完成登录，然后回到 DSH 点击「已完成登录，确认授权」`,
+        url: item.loginUrl
+      };
+      if (body.confirm !== true) {
+        return send(res, 200, {
+          status: 'cancelled', notices: [notice], grants: await readGrants(ctx)
+        });
+      }
+      const notices = [];
+      const outcome = await ctx.authorization.begin({
+        key: keyOf(item.id),
+        method,
+        interaction: {
+          notify: (entry) => notices.push(entry),
+          prompt: async () => 'done'
+        }
+      });
+      send(res, 200, { ...outcome, notices, grants: await readGrants(ctx) });
+    } catch (error) {
+      send(res, 400, { error: error && error.message ? error.message : String(error) });
+    }
+  };
+
+  const revokeHandler = async (req, res) => {
+    if (!allowed(req)) return send(res, 403, { error: 'loopback only' });
+    if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' });
+    try {
+      const body = await readBody(req);
+      const item = AUTHORIZABLE.find((entry) => entry.id === body.source);
+      if (!item) return send(res, 400, { error: 'unknown authorization source' });
+      await ctx.credentials.deleteRecord(keyOf(item.id));
+      send(res, 200, { status: 'revoked', grants: await readGrants(ctx) });
+    } catch (error) {
+      send(res, 400, { error: error && error.message ? error.message : String(error) });
+    }
+  };
+
   return ctx.effect(() => [
-    ctx.webServer.register({ kind: 'exact', path: ROUTE, auth: 'anonymous', handler }),
+    ...registerFlows(),
+    ctx.webServer.register({ kind: 'exact', path: ROUTE, auth: 'anonymous', handler: sessionsHandler }),
     // Legacy route kept for clients loaded before the package rename.
-    ctx.webServer.register({ kind: 'exact', path: LEGACY_ROUTE, auth: 'anonymous', handler })
+    ctx.webServer.register({ kind: 'exact', path: LEGACY_ROUTE, auth: 'anonymous', handler: sessionsHandler }),
+    ctx.webServer.register({ kind: 'exact', path: AUTH_ROUTE, auth: 'anonymous', handler: authHandler }),
+    ctx.webServer.register({ kind: 'exact', path: BEGIN_ROUTE, auth: 'anonymous', handler: beginHandler }),
+    ctx.webServer.register({ kind: 'exact', path: REVOKE_ROUTE, auth: 'anonymous', handler: revokeHandler })
   ]);
 }
