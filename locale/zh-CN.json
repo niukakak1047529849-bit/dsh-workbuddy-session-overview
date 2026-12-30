@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "会话总览",
+    "description": "在侧边栏新增「会话总览」页面，合并展示本机 DSH 与 WorkBuddy 工作区会话，带来源标识，支持来源筛选、搜索、排序、刷新与复制 ID。只读展示，不修改或迁移原会话数据。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}
