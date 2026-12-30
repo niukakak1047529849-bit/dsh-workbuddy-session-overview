@@ -1,0 +1,342 @@
+// Pluggable, read-only session adapters for the Session Overview plugin.
+// Each adapter returns NormalizedSession[]:
+// { id, source, title, preview, cwd, createdAt, updatedAt, turns, status, mode, model, cloudCached }
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { readLevelDb } from './leveldb.js';
+
+const require = createRequire(import.meta.url);
+const PREVIEW_LIMIT = 180;
+
+function cleanTitle(text, fallback) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  return s ? s.slice(0, PREVIEW_LIMIT) : fallback;
+}
+
+function withTempCopy(src, fn) {
+  const base = `dsh-wb-overview-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const tmpDir = os.tmpdir();
+  const copied = [];
+  try {
+    for (const suffix of ['', '-wal', '-shm']) {
+      const from = src + suffix;
+      if (!fs.existsSync(from)) continue;
+      const to = path.join(tmpDir, base + suffix);
+      fs.copyFileSync(from, to);
+      copied.push(to);
+    }
+    return fn(path.join(tmpDir, base));
+  } finally {
+    for (const file of copied) {
+      try { fs.unlinkSync(file); } catch { /* best effort */ }
+    }
+  }
+}
+
+function withLevelDbSnapshot(src, fn) {
+  const base = `dsh-wb-leveldb-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const tmp = path.join(os.tmpdir(), base);
+  try {
+    fs.cpSync(src, tmp, { recursive: true });
+    return fn(tmp);
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+}
+
+// ---- DSH ---------------------------------------------------------------
+export const dshAdapter = {
+  id: 'dsh',
+  label: 'DSH',
+  color: '#4f8cff',
+  detect(home) {
+    return fs.existsSync(path.join(home, '.dsh', 'storages', 'session_projcache', 'sessions'));
+  },
+  read(home) {
+    const dir = path.join(home, '.dsh', 'storages', 'session_projcache', 'sessions');
+    if (!fs.existsSync(dir)) return [];
+    const out = [];
+    for (const name of fs.readdirSync(dir)) {
+      if (!name.endsWith('.json')) continue;
+      let parsed;
+      try { parsed = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')); } catch { continue; }
+      const record = parsed && parsed.record;
+      if (!record || !record.identity) continue;
+      const rows = record.rows || {};
+      const meta = rows.sessionListMetadata && rows.sessionListMetadata.val;
+      const turns = (rows.turnOutline && rows.turnOutline.val && rows.turnOutline.val.turns) || [];
+      const title = (rows.title && rows.title.val) || (turns[0] && turns[0].prompt) || '';
+      if (meta && meta.blank && !title && turns.length === 0) continue;
+      const createdAt = Number(record.identity.createdAt) || 0;
+      const lastPromptAt = meta && Number(meta.lastPromptAt);
+      const stats = (rows.sessionStats && rows.sessionStats.val) || {};
+      const usage = (rows.tokenMeasurement && rows.tokenMeasurement.val && rows.tokenMeasurement.val.anchor
+        && rows.tokenMeasurement.val.anchor.usage) || {};
+      out.push({
+        id: name.slice(0, -5),
+        source: 'dsh',
+        title: cleanTitle(title, 'Untitled session'),
+        preview: turns[0] && turns[0].prompt ? String(turns[0].prompt).slice(0, PREVIEW_LIMIT) : '',
+        cwd: record.identity.cwd || '',
+        createdAt,
+        updatedAt: lastPromptAt || createdAt,
+        turns: turns.length,
+        steps: Number(stats.steps) || 0,
+        tokens: Number(usage.totalTokens) || 0,
+        status: stats.openStep ? 'active' : 'completed',
+        cloudCached: false
+      });
+    }
+    return out;
+  }
+};
+
+// ---- WorkBuddy ---------------------------------------------------------
+export const workbuddyAdapter = {
+  id: 'workbuddy',
+  label: 'WorkBuddy',
+  color: '#00b96b',
+  detect(home) {
+    return fs.existsSync(path.join(home, '.workbuddy', 'workbuddy.db'));
+  },
+  read(home) {
+    const src = path.join(home, '.workbuddy', 'workbuddy.db');
+    if (!fs.existsSync(src)) return [];
+    return withTempCopy(src, (mainCopy) => {
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(mainCopy, { readOnly: true });
+      try {
+        const rows = db.prepare(
+          'SELECT id, cwd, title, custom_title, status, mode, model, created_at, updated_at, last_activity_at'
+          + ' FROM sessions WHERE deleted_at IS NULL'
+          + ' ORDER BY COALESCE(last_activity_at, updated_at, created_at) DESC'
+        ).all();
+        return rows.map((r) => {
+          const createdAt = Number(r.created_at) || 0;
+          return {
+            id: String(r.id),
+            source: 'workbuddy',
+            title: cleanTitle(r.custom_title || r.title, 'Untitled session'),
+            preview: '',
+            cwd: String(r.cwd || ''),
+            createdAt,
+            updatedAt: Number(r.last_activity_at) || Number(r.updated_at) || createdAt,
+            status: String(r.status || ''),
+            mode: String(r.mode || ''),
+            model: String(r.model || ''),
+            cloudCached: false
+          };
+        });
+      } finally {
+        db.close();
+      }
+    });
+  }
+};
+
+// ---- Qwen Work / 通义千问 ----------------------------------------------
+export const qwenAdapter = {
+  id: 'qwen',
+  label: '通义千问',
+  color: '#7c5cff',
+  detect(home) {
+    return fs.existsSync(path.join(home, 'AppData', 'Roaming', 'QwenWorkCN', 'data', 'agents.db'));
+  },
+  read(home) {
+    const src = path.join(home, 'AppData', 'Roaming', 'QwenWorkCN', 'data', 'agents.db');
+    if (!fs.existsSync(src)) return [];
+    return withTempCopy(src, (mainCopy) => {
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(mainCopy, { readOnly: true });
+      try {
+        const rows = db.prepare(
+          'SELECT c.id, c.name, c.created_at, c.updated_at, c.chat_type, c.worktree_path,'
+          + ' (SELECT m.searchable_text FROM messages m WHERE m.chat_id = c.id ORDER BY m.sequence ASC LIMIT 1) AS first_prompt,'
+          + ' (SELECT COUNT(*) FROM messages m WHERE m.chat_id = c.id) AS msg_count'
+          + ' FROM chats c WHERE c.deleted_at IS NULL'
+          + ' ORDER BY COALESCE(c.updated_at, c.created_at) DESC'
+        ).all();
+        return rows.map((r) => {
+          const createdAt = Number(r.created_at) || 0;
+          const updatedAt = Number(r.updated_at) || createdAt;
+          return {
+            id: String(r.id),
+            source: 'qwen',
+            title: cleanTitle(r.name, '通义千问会话'),
+            preview: String(r.first_prompt || '').slice(0, PREVIEW_LIMIT),
+            cwd: String(r.worktree_path || ''),
+            createdAt,
+            updatedAt: updatedAt > 1e12 ? Math.round(updatedAt / 1000) : updatedAt,
+            turns: Number(r.msg_count) || 0,
+            status: 'completed',
+            mode: String(r.chat_type || ''),
+            model: '',
+            cloudCached: false
+          };
+        });
+      } finally {
+        db.close();
+      }
+    });
+  }
+};
+
+// ---- Blink/V8 IndexedDB text helpers -----------------------------------
+// Common Chinese characters help separate real text from ASCII-in-UTF16 mojibake
+// (e.g. "content" read at an odd byte offset becomes "潣瑮湥").
+const COMMON_HAN = new Set(
+  '的一是不了人我在有他这为之大来以个中上们到说国和地也子时道出而要于就下得可你年生自会那后能对着事其里所去行过家十用发天如然作方成者多日都三小军二无同么经法当起与好看学进种将还分此心前面又定见只主没公从' +
+  '知全文三入正业外将两高间由问很最重并物手应战向头文体政美相见被利什二等产或新己制身果加西斯月话合回特代内信表化老给世位次度门任常先海通教儿原东声提立及比员解水名真论处走义各入几口认条平系气题活尔更别打女变四神总何电数安少报才结反受目太量再感建务做接必场件计管期市直德资命山金指克许统区保至队形社便空决治展马科司五基眼书非则听白却界达光放强即像难且权思王象完设式色路记南品住告类求据程北边死张该交规万取拉格望觉术领共确传师观清今切院让识候带导争运笑飞风步改收根干造言联持组每济车亲极林服快办议往元英士证近失转夫令准布始怎呢存未远叫台单影具罗字爱击流备兵连调深商算质团集百需价花党华城石级整府离况亚请技际约示复病息究线似官火断精满支视消越器容照须九增研写称企功包片史委乎查轻易早曾除农找装广显吧阿李标谈吃图念六引历首医局突专费号尽另周较注语仅考落青随选列武红响推势参希古众构房半节土投某案黑维革划敌致陈律足态护七增念测' +
+  '输液监护系统按照国家新规电量耗尽关机前需要有什么动作譬如否夹紧管路松开保持原状安装使用配置连接网络文件数据代码程序功能测试修复优化总结分析整理对比说明报告示例教程文档窗口页面按钮菜单工具插件会话记录云端本地登录同步导出导入消息标题内容时间状态模型智能助手问答对话请帮我给一下这个那个如何哪些是否能否可以没有因为所以但是如果然后还要以及或者关于通过根据按照'
+);
+const RUN_RE = /[\u4e00-\u9fff\w\s，。？！：、（）【】\-_.]{4,140}/g;
+
+function coherentChinese(run) {
+  let start = 0;
+  while (start < run.length && !COMMON_HAN.has(run[start])) start++;
+  if (start >= run.length) return '';
+  let end = run.length;
+  while (end > start + 2 && !COMMON_HAN.has(run[end - 1])) end--;
+  const s = run.slice(start, end).trim();
+  const common = [...s].filter((c) => COMMON_HAN.has(c)).length;
+  if (s.length < 4 || common < 2) return '';
+  return s;
+}
+
+function cjkTitleFrom(value, marker) {
+  const latin = value.toString('latin1');
+  const at = marker ? latin.indexOf(marker) : -1;
+  const start = at >= 0 ? at : 0;
+  const slice = value.subarray(start, Math.min(value.length, start + 3000));
+  let best = '';
+  for (const shift of [0, 1]) {
+    const text = slice.subarray(shift).toString('utf16le');
+    for (const run of text.matchAll(RUN_RE)) {
+      const s = coherentChinese(run[0]);
+      if (s.length > best.length) best = s;
+    }
+  }
+  return best.slice(0, PREVIEW_LIMIT);
+}
+
+// ---- Doubao / 豆包 (cloud list mirrored in local IndexedDB) -------------
+export const doubaoAdapter = {
+  id: 'doubao',
+  label: '豆包',
+  color: '#ff7a45',
+  detect(home) {
+    return fs.existsSync(path.join(home, 'AppData', 'Local', 'Doubao', 'User Data', 'Default', 'IndexedDB', 'chrome_doubao-chat_0.indexeddb.leveldb'));
+  },
+  read(home) {
+    const src = path.join(home, 'AppData', 'Local', 'Doubao', 'User Data', 'Default', 'IndexedDB', 'chrome_doubao-chat_0.indexeddb.leveldb');
+    if (!fs.existsSync(src)) return [];
+    return withLevelDbSnapshot(src, (tmp) => {
+      const values = [...readLevelDb(tmp).values()];
+      const out = new Map();
+      for (const value of values) {
+        const s = value.toString('latin1');
+        if (!s.includes('conversation-list-data-overall-v2')) continue;
+        const ids = [...s.matchAll(/id\x22([\x01-\x7f])([0-9]{10,22})\x22\x0emessage_cursor/g)]
+          .filter((m) => m[1].charCodeAt(0) === m[2].length);
+        const names = [...s.matchAll(/\x22\x04name\x63([\x01-\x7f])/g)].map((m) => ({
+          p: m.index,
+          v: value.subarray(m.index + m[0].length, m.index + m[0].length + m[1].charCodeAt(0)).toString('utf16le')
+        }));
+        const times = [...s.matchAll(/\x22\x0b(create_time|update_time)\x22([\x01-\x7f])([0-9]{9,13})/g)]
+          .map((m) => ({ p: m.index, k: m[1], v: Number(m[3]) }));
+        for (let i = 0; i < ids.length; i++) {
+          const m = ids[i];
+          const next = i + 1 < ids.length ? ids[i + 1].index : value.length;
+          const id = m[2];
+          const title = names.find((n) => n.p > m.index && n.p < next)?.v
+            || cjkTitleFrom(value.subarray(m.index, Math.min(value.length, m.index + 1500)));
+          const createdAt = (times.find((t) => t.p > m.index && t.p < next && t.k === 'create_time')?.v || 0) * 1000;
+          const updatedAt = (times.find((t) => t.p > m.index && t.p < next && t.k === 'update_time')?.v || 0) * 1000;
+          out.set(id, {
+            id,
+            source: 'doubao',
+            title: cleanTitle(title, `豆包会话 ${id.slice(-6)}`),
+            preview: '',
+            cwd: '',
+            createdAt,
+            updatedAt: updatedAt || createdAt,
+            status: 'completed',
+            cloudCached: true
+          });
+        }
+      }
+      return [...out.values()];
+    });
+  }
+};
+
+// ---- Kimi 桌面版 (cloud cache mirrored in local IndexedDB) -------------
+export const kimiAdapter = {
+  id: 'kimi',
+  label: 'Kimi',
+  color: '#2f54eb',
+  detect(home) {
+    return fs.existsSync(path.join(home, 'AppData', 'Roaming', 'kimi-desktop', 'IndexedDB', 'https_www.kimi.com_0.indexeddb.leveldb'));
+  },
+  read(home) {
+    const src = path.join(home, 'AppData', 'Roaming', 'kimi-desktop', 'IndexedDB', 'https_www.kimi.com_0.indexeddb.leveldb');
+    if (!fs.existsSync(src)) return [];
+    return withLevelDbSnapshot(src, (tmp) => {
+      const values = [...readLevelDb(tmp).values()];
+      const out = new Map();
+      for (const value of values) {
+        const s = value.toString('latin1');
+        if (!s.includes('tempId"') && !s.includes('chatId"')) continue;
+        const tempId = (s.match(/tempId"\$(?:"|)([0-9a-f-]{20,40})/i) || s.match(/tempId"\(([0-9a-f-]{20,40})/i) || [])[1];
+        const chatId = (s.match(/chatId"\$(?:"|)([0-9a-f-]{20,40})/i) || s.match(/chat:([0-9a-f-]{20,40})/i) || [])[1];
+        const id = chatId || tempId;
+        if (!id) continue;
+        const title = cjkTitleFrom(value, s.includes('name') ? 'name' : 'content');
+        const content = cjkTitleFrom(value, 'content');
+        out.set(id, {
+          id,
+          source: 'kimi',
+          title: title || content || `Kimi 会话 ${id.slice(0, 8)}`,
+          preview: content.slice(0, PREVIEW_LIMIT),
+          cwd: '',
+          createdAt: 0,
+          updatedAt: 0,
+          status: 'completed',
+          cloudCached: true
+        });
+      }
+      return [...out.values()];
+    });
+  }
+};
+
+export const ADAPTERS = [dshAdapter, workbuddyAdapter, qwenAdapter, doubaoAdapter, kimiAdapter];
+
+// Collect from every adapter independently; one failure never blocks others.
+export function collectSessions(home = os.homedir()) {
+  const generatedAt = Date.now();
+  const bySource = {};
+  const sessions = [];
+  const errors = [];
+  const sources = [];
+  for (const adapter of ADAPTERS) {
+    const detected = adapter.detect(home);
+    sources.push({ id: adapter.id, label: adapter.label, color: adapter.color, detected });
+    if (!detected) {
+      bySource[adapter.id] = [];
+      continue;
+    }
+    try {
+      const rows = adapter.read(home);
+      bySource[adapter.id] = rows;
+      sessions.push(...rows);
+    } catch (error) {
+      bySource[adapter.id] = [];
+      errors.push(`${adapter.label}: ${error && error.message ? error.message : String(error)}`);
+    }
+  }
+  sessions.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  return { generatedAt, dsh: bySource.dsh || [], workbuddy: bySource.workbuddy || [], sources, sessions, errors };
+}
