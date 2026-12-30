@@ -30,6 +30,7 @@ const AUTHORIZABLE = [
   { id: 'qwen', label: '通义千问', loginUrl: 'https://chat.qwen.ai/' }
 ];
 const METHOD = 'official-login';
+const CACHE_TTL_MS = 8000;
 
 function keyOf(source) {
   return `${SCOPE}/${source}`;
@@ -102,6 +103,11 @@ function authSnapshot(grants) {
 }
 
 export function apply(ctx) {
+  // Short-lived result cache keyed by the authorized-source set. Authorization
+  // changes invalidate it immediately, so switching grants is never stale.
+  let cache = null;
+  const authKey = (set) => [...set].sort().join(',');
+
   const registerFlows = () => {
     const disposers = [];
     for (const item of AUTHORIZABLE) {
@@ -145,7 +151,14 @@ export function apply(ctx) {
     if (req.method !== 'GET') return send(res, 405, { error: 'method not allowed' });
     try {
       const grants = await readGrants(ctx);
-      const payload = collectSessions(os.homedir(), { authorizedSources: authorizedSet(grants) });
+      const allowedSources = authorizedSet(grants);
+      const key = authKey(allowedSources);
+      let payload = cache && cache.key === key && (Date.now() - cache.at) < CACHE_TTL_MS
+        ? cache.payload : null;
+      if (!payload) {
+        payload = await collectSessions(os.homedir(), { authorizedSources: allowedSources });
+        cache = { key, at: Date.now(), payload };
+      }
       send(res, 200, { ...payload, authorization: authSnapshot(grants) });
     } catch (error) {
       send(res, 500, { error: error && error.message ? error.message : String(error) });
@@ -157,7 +170,9 @@ export function apply(ctx) {
     if (req.method !== 'GET') return send(res, 405, { error: 'method not allowed' });
     try {
       const grants = await readGrants(ctx);
-      send(res, 200, { ...authSnapshot(grants), flows: ctx.authorization.list() });
+      const flows = ctx.authorization.list()
+        .filter((flow) => flow && typeof flow.key === 'string' && flow.key.startsWith(`${SCOPE}/`));
+      send(res, 200, { ...authSnapshot(grants), flows });
     } catch (error) {
       send(res, 500, { error: error && error.message ? error.message : String(error) });
     }
@@ -189,6 +204,7 @@ export function apply(ctx) {
           prompt: async () => 'done'
         }
       });
+      cache = null;
       send(res, 200, { ...outcome, notices, grants: await readGrants(ctx) });
     } catch (error) {
       send(res, 400, { error: error && error.message ? error.message : String(error) });
@@ -203,6 +219,7 @@ export function apply(ctx) {
       const item = AUTHORIZABLE.find((entry) => entry.id === body.source);
       if (!item) return send(res, 400, { error: 'unknown authorization source' });
       await ctx.credentials.deleteRecord(keyOf(item.id));
+      cache = null;
       send(res, 200, { status: 'revoked', grants: await readGrants(ctx) });
     } catch (error) {
       send(res, 400, { error: error && error.message ? error.message : String(error) });
