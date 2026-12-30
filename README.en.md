@@ -6,7 +6,7 @@ A DeepSeek Harness (DSH) bundle that adds a **Session Overview** entry to the si
 
 ![Two local session sources merged into one badge-labeled sidebar list](docs/preview.png)
 
-Supported sources: **DSH, WorkBuddy, Qwen Work, Doubao, Kimi**. DSH and WorkBuddy local sessions appear immediately. Cloud conversation-list caches from Doubao, Kimi and Qwen Work are hidden until you explicitly sign in with the official client/web page and confirm **Account authorization** (top-right button), and can be revoked at any time. See [ROADMAP.md](ROADMAP.md) for what comes next.
+Supported sources: **DSH, WorkBuddy, Qwen Work, Doubao, Kimi and Codex**. DSH, WorkBuddy and Codex local sessions appear immediately. Cloud conversation-list caches from Doubao, Kimi and Qwen Work are hidden until you explicitly sign in with the official client/web page and confirm **Account authorization** (top-right button), and can be revoked at any time. See [ROADMAP.md](ROADMAP.md) for what comes next.
 
 ## Install
 
@@ -23,7 +23,7 @@ Requires DSH `^0.4.0-rc.1` and Node `>=22.19.0` (for `node:sqlite`). No third-pa
 Click **Session Overview** in the left sidebar. The page loads on demand and offers:
 
 - Total / shown (rows currently rendered on this page) / per-source count chips with colored dots
-- Source tabs are multi-select: All / DSH / WorkBuddy / Qwen / Doubao / Kimi; pick any combination of sources (click All to show every source again); search across title, preview, directory, status, model and ID
+- Source tabs are multi-select: All / DSH / WorkBuddy / Qwen / Doubao / Kimi / Codex; pick any combination of sources (click All to show every source again); search across title, preview, directory, status, model and ID
 - View switch: **Timeline** (all selected sources mixed together by the chosen sort order) or **Group by source** (one section per source with its badge and count, sorted by the same rule)
 - Sort by last activity, creation time, or title
 - Pagination: 50 rows per page with a `Showing X of Y` footer and a `Load more` button; changing filters, search, sort or view resets to the first page
@@ -42,12 +42,14 @@ The Host aggregates sources concurrently through pluggable read-only adapters un
 | Qwen Work | `%APPDATA%\QwenWorkCN\data\agents.db` (`chats` / `messages`) | Local workspace sessions |
 | Doubao | `%LOCALAPPDATA%\Doubao\User Data\Default\IndexedDB\chrome_doubao-chat_0.indexeddb.leveldb` | Local mirror of the cloud conversation list (requires account authorization + signed-in desktop app) |
 | Kimi | `%APPDATA%\kimi-desktop\IndexedDB\https_www.kimi.com_0.indexeddb.leveldb` | Local mirror of the cloud conversation list (requires account authorization + signed-in desktop app) |
+| Codex | `~/.codex/sqlite/codex.db` → `local_thread_catalog` (`host_kind = local`) and `~/.codex/state_*.sqlite` → `threads` | Local Codex desktop / CLI sessions: merges full thread titles from the state DB with the local catalog and strips the Windows `\\?\` path prefix; only locally hosted threads are read — ChatGPT-synced cloud threads in the catalog are never shown |
 
 Authorization records are stored as `grant` credentials in DSH's credential store (key `dsh-workbuddy-session-overview/<source>`) solely to gate reading the local cloud cache. The plugin **never collects usernames, passwords or tokens** and never signs in on your behalf; revoking immediately hides those sessions again. The flows are also registered with `ctx.authorization` so they appear in DSH's authorization settings.
 
 - IndexedDB/LevelDB scanning uses the built-in pure-JS read-only reader `adapters/leveldb.js` (including Snappy decompression); no native bindings, no writes.
 - The Kimi adapter decodes structured-clone `createdAt`/`updatedAt`/`ts` millisecond timestamps, merges temporary conversation records by canonical ID, and always decodes UTF-16LE from even-length buffers (avoiding a Node 24.19 heap-corruption crash).
 - The locally mirrored Doubao conversation list exposes bot metadata such as the bot name but no conversation title, so Doubao titles and timestamps remain heuristic and may fall back to placeholder titles or `—`.
+- The Codex adapter reads `~/.codex/state_N.sqlite` (highest version number, selecting only the columns that exist) and `~/.codex/sqlite/codex.db`, merging only rows with `host_kind = 'local'`. Subagent threads get `mode = subagent`; archived threads get `status = archived`. Threads synced from a ChatGPT account into the Codex catalog are intentionally out of scope.
 - Host routes `/plugins/dsh-workbuddy-session-overview/sessions` and `/plugin-dsh-workbuddy-session-overview/sessions` (legacy compatibility) accept loopback-only `GET` requests; authorization grant/revoke routes accept loopback-only `POST` requests. No remote requests or install scripts.
 - The `Open folder` route `/plugins/dsh-workbuddy-session-overview/open-directory` accepts only loopback same-origin `POST` requests and only opens local directories that actually appeared in the collected session list (checked to exist and be a directory), handing them to the system file manager (`explorer.exe` on Windows / `open` on macOS / `xdg-open` on Linux). The plugin writes no files itself.
 - **Read-only**: the plugin never modifies, migrates or resumes sessions; listed sessions are for overview only.
@@ -55,7 +57,7 @@ Authorization records are stored as `grant` credentials in DSH's credential stor
 
 ## Development & tests
 
-No third-party dependencies. Node's built-in test runner covers structured-clone timestamps, UTF-16 title decoding, a DSH fixture and the unauthorized-cloud-cache skip logic:
+No third-party dependencies. Node's built-in test runner covers structured-clone timestamps, UTF-16 title decoding, a DSH fixture, the unauthorized-cloud-cache skip logic and Codex local catalog merging (including skipping synced cloud threads):
 
 ```sh
 npm test
