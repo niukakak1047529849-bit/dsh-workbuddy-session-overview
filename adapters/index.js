@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { readLevelDb } from './leveldb.js';
 
 const require = createRequire(import.meta.url);
+const fsp = fs.promises;
 const PREVIEW_LIMIT = 180;
 
 function cleanTitle(text, fallback) {
@@ -15,7 +16,7 @@ function cleanTitle(text, fallback) {
   return s ? s.slice(0, PREVIEW_LIMIT) : fallback;
 }
 
-function withTempCopy(src, fn) {
+async function withTempCopy(src, fn) {
   const base = `dsh-wb-overview-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const tmpDir = os.tmpdir();
   const copied = [];
@@ -24,25 +25,25 @@ function withTempCopy(src, fn) {
       const from = src + suffix;
       if (!fs.existsSync(from)) continue;
       const to = path.join(tmpDir, base + suffix);
-      fs.copyFileSync(from, to);
+      await fsp.copyFile(from, to);
       copied.push(to);
     }
-    return fn(path.join(tmpDir, base));
+    return await fn(path.join(tmpDir, base));
   } finally {
     for (const file of copied) {
-      try { fs.unlinkSync(file); } catch { /* best effort */ }
+      try { await fsp.unlink(file); } catch { /* best effort */ }
     }
   }
 }
 
-function withLevelDbSnapshot(src, fn) {
+async function withLevelDbSnapshot(src, fn) {
   const base = `dsh-wb-leveldb-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
   const tmp = path.join(os.tmpdir(), base);
   try {
-    fs.cpSync(src, tmp, { recursive: true });
-    return fn(tmp);
+    await fsp.cp(src, tmp, { recursive: true });
+    return await fn(tmp);
   } finally {
-    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* best effort */ }
+    try { await fsp.rm(tmp, { recursive: true, force: true }); } catch { /* best effort */ }
   }
 }
 
@@ -54,14 +55,18 @@ export const dshAdapter = {
   detect(home) {
     return fs.existsSync(path.join(home, '.dsh', 'storages', 'session_projcache', 'sessions'));
   },
-  read(home) {
+  async read(home) {
     const dir = path.join(home, '.dsh', 'storages', 'session_projcache', 'sessions');
     if (!fs.existsSync(dir)) return [];
+    const names = fs.readdirSync(dir).filter((name) => name.endsWith('.json'));
+    const parsedList = await Promise.all(names.map(async (name) => {
+      try { return JSON.parse(await fsp.readFile(path.join(dir, name), 'utf8')); }
+      catch { return null; }
+    }));
     const out = [];
-    for (const name of fs.readdirSync(dir)) {
-      if (!name.endsWith('.json')) continue;
-      let parsed;
-      try { parsed = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')); } catch { continue; }
+    for (let i = 0; i < names.length; i++) {
+      const parsed = parsedList[i];
+      if (!parsed) continue;
       const record = parsed && parsed.record;
       if (!record || !record.identity) continue;
       const rows = record.rows || {};
@@ -75,7 +80,7 @@ export const dshAdapter = {
       const usage = (rows.tokenMeasurement && rows.tokenMeasurement.val && rows.tokenMeasurement.val.anchor
         && rows.tokenMeasurement.val.anchor.usage) || {};
       out.push({
-        id: name.slice(0, -5),
+        id: names[i].slice(0, -5),
         source: 'dsh',
         title: cleanTitle(title, 'Untitled session'),
         preview: turns[0] && turns[0].prompt ? String(turns[0].prompt).slice(0, PREVIEW_LIMIT) : '',
@@ -101,10 +106,10 @@ export const workbuddyAdapter = {
   detect(home) {
     return fs.existsSync(path.join(home, '.workbuddy', 'workbuddy.db'));
   },
-  read(home) {
+  async read(home) {
     const src = path.join(home, '.workbuddy', 'workbuddy.db');
     if (!fs.existsSync(src)) return [];
-    return withTempCopy(src, (mainCopy) => {
+    return await withTempCopy(src, (mainCopy) => {
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(mainCopy, { readOnly: true });
       try {
@@ -144,10 +149,10 @@ export const qwenAdapter = {
   detect(home) {
     return fs.existsSync(path.join(home, 'AppData', 'Roaming', 'QwenWorkCN', 'data', 'agents.db'));
   },
-  read(home) {
+  async read(home) {
     const src = path.join(home, 'AppData', 'Roaming', 'QwenWorkCN', 'data', 'agents.db');
     if (!fs.existsSync(src)) return [];
-    return withTempCopy(src, (mainCopy) => {
+    return await withTempCopy(src, (mainCopy) => {
       const { DatabaseSync } = require('node:sqlite');
       const db = new DatabaseSync(mainCopy, { readOnly: true });
       try {
@@ -229,10 +234,10 @@ export const doubaoAdapter = {
   detect(home) {
     return fs.existsSync(path.join(home, 'AppData', 'Local', 'Doubao', 'User Data', 'Default', 'IndexedDB', 'chrome_doubao-chat_0.indexeddb.leveldb'));
   },
-  read(home) {
+  async read(home) {
     const src = path.join(home, 'AppData', 'Local', 'Doubao', 'User Data', 'Default', 'IndexedDB', 'chrome_doubao-chat_0.indexeddb.leveldb');
     if (!fs.existsSync(src)) return [];
-    return withLevelDbSnapshot(src, (tmp) => {
+    return await withLevelDbSnapshot(src, (tmp) => {
       const values = [...readLevelDb(tmp).values()];
       const out = new Map();
       for (const value of values) {
@@ -280,10 +285,10 @@ export const kimiAdapter = {
   detect(home) {
     return fs.existsSync(path.join(home, 'AppData', 'Roaming', 'kimi-desktop', 'IndexedDB', 'https_www.kimi.com_0.indexeddb.leveldb'));
   },
-  read(home) {
+  async read(home) {
     const src = path.join(home, 'AppData', 'Roaming', 'kimi-desktop', 'IndexedDB', 'https_www.kimi.com_0.indexeddb.leveldb');
     if (!fs.existsSync(src)) return [];
-    return withLevelDbSnapshot(src, (tmp) => {
+    return await withLevelDbSnapshot(src, (tmp) => {
       const values = [...readLevelDb(tmp).values()];
       const out = new Map();
       for (const value of values) {
@@ -315,18 +320,18 @@ export const kimiAdapter = {
 export const ADAPTERS = [dshAdapter, workbuddyAdapter, qwenAdapter, doubaoAdapter, kimiAdapter];
 
 const CLOUD_AUTH_SOURCES = new Set(['doubao', 'kimi', 'qwen']);
+// Sources that actually mirror cloud conversations into a local LevelDB cache.
+const CLOUD_CACHE_SOURCES = new Set(['doubao', 'kimi']);
 
 // Collect from every adapter independently; one failure never blocks others.
-export function collectSessions(home = os.homedir(), options = {}) {
+export async function collectSessions(home = os.homedir(), options = {}) {
   const generatedAt = Date.now();
   const authorized = options.authorizedSources instanceof Set
     ? options.authorizedSources
     : new Set(options.authorizedSources || []);
-  const bySource = {};
-  const sessions = [];
+  const bySource = Object.create(null);
   const errors = [];
-  const sources = [];
-  for (const adapter of ADAPTERS) {
+  const results = await Promise.all(ADAPTERS.map(async (adapter) => {
     const detected = adapter.detect(home);
     const entry = {
       id: adapter.id,
@@ -335,15 +340,22 @@ export function collectSessions(home = os.homedir(), options = {}) {
       detected,
       requiresAuth: CLOUD_AUTH_SOURCES.has(adapter.id),
       authorized: authorized.has(adapter.id),
-      hiddenCloud: 0
+      hiddenCloud: 0,
+      pendingAuth: false
     };
-    sources.push(entry);
     if (!detected) {
       bySource[adapter.id] = [];
-      continue;
+      return { entry, rows: [] };
+    }
+    // Unauthorized cloud caches are never copied or scanned; only a cheap
+    // existence probe runs so the UI can show a "pending authorization" hint.
+    if (CLOUD_CACHE_SOURCES.has(adapter.id) && !authorized.has(adapter.id)) {
+      entry.pendingAuth = true;
+      bySource[adapter.id] = [];
+      return { entry, rows: [] };
     }
     try {
-      const rows = adapter.read(home);
+      const rows = await adapter.read(home);
       const visible = [];
       for (const row of rows) {
         if (row.cloudCached && !authorized.has(row.source)) {
@@ -353,12 +365,15 @@ export function collectSessions(home = os.homedir(), options = {}) {
         visible.push(row);
       }
       bySource[adapter.id] = visible;
-      sessions.push(...visible);
+      return { entry, rows: visible };
     } catch (error) {
       bySource[adapter.id] = [];
       errors.push(`${adapter.label}: ${error && error.message ? error.message : String(error)}`);
+      return { entry, rows: [] };
     }
-  }
+  }));
+  const sources = results.map((r) => r.entry);
+  const sessions = results.flatMap((r) => r.rows);
   sessions.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   return { generatedAt, dsh: bySource.dsh || [], workbuddy: bySource.workbuddy || [], sources, sessions, errors };
 }
