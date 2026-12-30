@@ -17,7 +17,9 @@ window.__ModuleLoader__.load({
     const AUTH_ROUTE = '/plugins/dsh-workbuddy-session-overview/authorization';
     const BEGIN_ROUTE = '/plugins/dsh-workbuddy-session-overview/authorization/begin';
     const REVOKE_ROUTE = '/plugins/dsh-workbuddy-session-overview/authorization/revoke';
+    const OPEN_ROUTE = '/plugins/dsh-workbuddy-session-overview/open-directory';
     const LOCALE_NS = 'dsh-workbuddy-session-overview';
+    const PAGE_SIZE = 50;
 
     const dict = {
       zh: {
@@ -64,7 +66,14 @@ window.__ModuleLoader__.load({
         viewTimeline: '按时间混排',
         viewGrouped: '按来源分组',
         viewLabel: '视图切换',
-        sourceCount: '条'
+        sourceCount: '条',
+        copyPath: '复制路径',
+        openDir: '打开目录',
+        openFailed: '打开目录失败：',
+        loadMore: '加载更多',
+        showing: '已显示',
+        of: ' / 共 ',
+        unit: ' 条'
       },
       en: {
         title: 'Session Overview',
@@ -110,7 +119,14 @@ window.__ModuleLoader__.load({
         viewTimeline: 'Timeline',
         viewGrouped: 'Group by source',
         viewLabel: 'View mode',
-        sourceCount: 'sessions'
+        sourceCount: 'sessions',
+        copyPath: 'Copy path',
+        openDir: 'Open folder',
+        openFailed: 'Failed to open folder: ',
+        loadMore: 'Load more',
+        showing: 'Showing',
+        of: ' of ',
+        unit: ''
       }
     };
 
@@ -182,6 +198,9 @@ window.__ModuleLoader__.load({
       ,'.dsh-wbov-grouphead{display:flex;align-items:center;gap:8px;margin:0;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary);}'
       ,'.dsh-wbov-groupcount{font-weight:400;opacity:.8;}'
       ,'.dsh-wbov-viewtabs{display:inline-flex;padding:2px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);}'
+      ,'.dsh-wbov-pathwrap{display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%;min-width:0;}'
+      ,'.dsh-wbov-mini{padding:2px 8px;border-radius:6px;font-size:11px;}'
+      ,'.dsh-wbov-more{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:14px;color:var(--dsw-alias-label-secondary);font-size:12px;}'
     ].join('\n');
 
     function Icon(props) {
@@ -240,6 +259,8 @@ window.__ModuleLoader__.load({
       const [view, setView] = useState('timeline');
       const [copied, setCopied] = useState('');
       const [authOpen, setAuthOpen] = useState(false);
+      const [limit, setLimit] = useState(PAGE_SIZE);
+      const [openError, setOpenError] = useState('');
 
       const load = useCallback(async (signal) => {
         setLoading(true);
@@ -261,6 +282,11 @@ window.__ModuleLoader__.load({
         load(controller.signal);
         return () => controller.abort();
       }, [load]);
+
+      useEffect(() => {
+        setLimit(PAGE_SIZE);
+        setOpenError('');
+      }, [selected, query, sort, view]);
 
       const { sources, sessions, errors } = normalizePayload(data, t);
       const sourceMap = useMemo(() => {
@@ -290,18 +316,39 @@ window.__ModuleLoader__.load({
           .filter((g) => g.rows.length > 0);
       }, [view, sources, rows]);
 
+      const shownCount = view === 'grouped'
+        ? groups.reduce((n, g) => n + Math.min(g.rows.length, limit), 0)
+        : Math.min(rows.length, limit);
+
       const toggleSource = (id) => {
         setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
       };
 
-      const onCopy = async (id) => {
+      const onCopy = async (key, text) => {
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
-            await navigator.clipboard.writeText(id);
-            setCopied(id);
-            setTimeout(() => setCopied((cur) => (cur === id ? '' : cur)), 1500);
+            await navigator.clipboard.writeText(text);
+            setCopied(key);
+            setTimeout(() => setCopied((cur) => (cur === key ? '' : cur)), 1500);
           }
         } catch { /* clipboard unavailable */ }
+      };
+
+      const onOpenDir = async (dir) => {
+        setOpenError('');
+        try {
+          const res = await fetch(authUrl(OPEN_ROUTE), {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ path: dir })
+          });
+          if (!res.ok) {
+            const info = await res.json().catch(() => null);
+            throw new Error((info && info.error) || `HTTP ${res.status}`);
+          }
+        } catch (err) {
+          setOpenError(t('openFailed') + (err && err.message ? err.message : String(err)));
+        }
       };
 
       return h('div', { className: 'dsh-wbov-page' },
@@ -330,7 +377,7 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'dsh-wbov-stats' },
           h('span', { className: 'dsh-wbov-chip' }, t('totalCount'), ' ', h('strong', null, sessions.length)),
-          h('span', { className: 'dsh-wbov-chip' }, t('shownCount'), ' ', h('strong', null, rows.length)),
+          h('span', { className: 'dsh-wbov-chip' }, t('shownCount'), ' ', h('strong', null, shownCount)),
           sources.map((s) =>
             h('span', { className: 'dsh-wbov-chip', key: s.id },
               h('span', { className: 'dsh-wbov-dot', style: { backgroundColor: s.color || '#8c8c8c' } }),
@@ -386,6 +433,7 @@ window.__ModuleLoader__.load({
             )
           )
         ),
+        openError ? h('p', { className: 'dsh-wbov-error', role: 'alert' }, openError) : null,
         !loading && rows.length === 0
           ? h('div', { className: 'dsh-wbov-empty' }, t('empty'))
           : view === 'grouped'
@@ -398,10 +446,19 @@ window.__ModuleLoader__.load({
                   }, labelOf(g.source.id)),
                   h('span', { className: 'dsh-wbov-groupcount' }, `${g.rows.length} ${t('sourceCount')}`)
                 ),
-                h('div', { className: 'dsh-wbov-list' }, g.rows.map((r) => renderRow(r)))
+                h('div', { className: 'dsh-wbov-list' }, g.rows.slice(0, limit).map((r) => renderRow(r)))
               )
             ))
-            : h('div', { className: 'dsh-wbov-list' }, rows.map((r) => renderRow(r))),
+            : h('div', { className: 'dsh-wbov-list' }, rows.slice(0, limit).map((r) => renderRow(r))),
+        rows.length > 0 ? h('div', { className: 'dsh-wbov-more' },
+          h('span', null, `${t('showing')} ${shownCount}${t('of')}${rows.length}${t('unit')}`),
+          shownCount < rows.length
+            ? h('button', {
+              type: 'button', className: 'dsh-wbov-btn',
+              onClick: () => setLimit((n) => n + PAGE_SIZE)
+            }, t('loadMore'))
+            : null
+        ) : null,
         authOpen ? h(AuthDialog, { t, localeId, onClose: () => setAuthOpen(false), onChanged: () => load() }) : null
       );
 
@@ -419,8 +476,8 @@ window.__ModuleLoader__.load({
                   : null,
                 h('button', {
                   type: 'button', className: 'dsh-wbov-btn dsh-wbov-copy',
-                  onClick: () => onCopy(r.id)
-                }, copied === r.id ? t('copied') : t('copyId'))
+                  onClick: () => onCopy(`${r.source}:${r.id}:id`, r.id)
+                }, copied === `${r.source}:${r.id}:id` ? t('copied') : t('copyId'))
               ),
               h('div', { className: 'dsh-wbov-meta' },
                 h('span', null, t('updated'), ' ', fmtTime(r.updatedAt, localeId)),
@@ -428,7 +485,17 @@ window.__ModuleLoader__.load({
                 r.source === 'dsh'
                   ? h('span', null, `${r.turns || 0} turns · ${r.steps || 0} steps${r.tokens ? ` · ${r.tokens} tokens` : ''}`)
                   : h('span', null, [r.status, r.mode, r.model].filter(Boolean).join(' · ') || '—'),
-                r.cwd ? h('span', { className: 'dsh-wbov-path', title: r.cwd }, r.cwd) : null
+                r.cwd ? h('span', { className: 'dsh-wbov-pathwrap' },
+                  h('span', { className: 'dsh-wbov-path', title: r.cwd }, r.cwd),
+                  h('button', {
+                    type: 'button', className: 'dsh-wbov-btn dsh-wbov-mini',
+                    onClick: () => onCopy(`${r.source}:${r.id}:path`, r.cwd)
+                  }, copied === `${r.source}:${r.id}:path` ? t('copied') : t('copyPath')),
+                  h('button', {
+                    type: 'button', className: 'dsh-wbov-btn dsh-wbov-mini',
+                    onClick: () => onOpenDir(r.cwd)
+                  }, t('openDir'))
+                ) : null
               ),
               r.preview ? h('div', { className: 'dsh-wbov-preview' }, r.preview) : null
             )
