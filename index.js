@@ -11,6 +11,9 @@
  * never collects vendor usernames or passwords.
  */
 import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { collectSessions } from './adapters/index.js';
 
 export const inject = ['webServer', 'authorization', 'credentials'];
@@ -21,6 +24,7 @@ const LEGACY_ROUTE = '/plugin-dsh-workbuddy-session-overview/sessions';
 const AUTH_ROUTE = '/plugins/dsh-workbuddy-session-overview/authorization';
 const BEGIN_ROUTE = '/plugins/dsh-workbuddy-session-overview/authorization/begin';
 const REVOKE_ROUTE = '/plugins/dsh-workbuddy-session-overview/authorization/revoke';
+const OPEN_ROUTE = '/plugins/dsh-workbuddy-session-overview/open-directory';
 
 // Sources whose cloud conversations are mirrored into a local cache by their
 // official desktop app. Authorizing only unlocks reading that local cache.
@@ -106,6 +110,12 @@ export function apply(ctx) {
   // Short-lived result cache keyed by the authorized-source set. Authorization
   // changes invalidate it immediately, so switching grants is never stale.
   let cache = null;
+  // Workspace directories that were actually observed in session results; the
+  // open-directory route refuses anything else.
+  let knownCwds = new Set();
+  const rememberCwds = (payload) => {
+    knownCwds = new Set((payload.sessions || []).map((row) => row && row.cwd).filter(Boolean));
+  };
   const authKey = (set) => [...set].sort().join(',');
 
   const registerFlows = () => {
@@ -159,6 +169,7 @@ export function apply(ctx) {
         payload = await collectSessions(os.homedir(), { authorizedSources: allowedSources });
         cache = { key, at: Date.now(), payload };
       }
+      rememberCwds(payload);
       send(res, 200, { ...payload, authorization: authSnapshot(grants) });
     } catch (error) {
       send(res, 500, { error: error && error.message ? error.message : String(error) });
@@ -226,6 +237,34 @@ export function apply(ctx) {
     }
   };
 
+  // Open one of the already-listed workspace directories in the OS file
+  // manager. Only loopback same-origin POSTs and only paths that came from a
+  // collected session row are accepted; nothing is written by this plugin.
+  const openDirectoryHandler = async (req, res) => {
+    if (!allowed(req)) return send(res, 403, { error: 'loopback only' });
+    if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' });
+    try {
+      const body = await readBody(req);
+      const target = typeof body.path === 'string' ? body.path : '';
+      if (!target) return send(res, 400, { error: 'path required' });
+      if (!knownCwds.has(target)) return send(res, 400, { error: 'unknown workspace path' });
+      // Normalize separators for the OS file manager (stores may keep "C:/...").
+      const dir = path.resolve(target);
+      if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
+        return send(res, 404, { error: 'directory not found' });
+      }
+      const command = process.platform === 'win32'
+        ? 'explorer.exe'
+        : (process.platform === 'darwin' ? 'open' : 'xdg-open');
+      const child = spawn(command, [dir], { detached: true, stdio: 'ignore' });
+      child.on('error', () => {});
+      child.unref();
+      send(res, 200, { ok: true });
+    } catch (error) {
+      send(res, 400, { error: error && error.message ? error.message : String(error) });
+    }
+  };
+
   return ctx.effect(() => [
     ...registerFlows(),
     ctx.webServer.register({ kind: 'exact', path: ROUTE, auth: 'anonymous', handler: sessionsHandler }),
@@ -233,6 +272,7 @@ export function apply(ctx) {
     ctx.webServer.register({ kind: 'exact', path: LEGACY_ROUTE, auth: 'anonymous', handler: sessionsHandler }),
     ctx.webServer.register({ kind: 'exact', path: AUTH_ROUTE, auth: 'anonymous', handler: authHandler }),
     ctx.webServer.register({ kind: 'exact', path: BEGIN_ROUTE, auth: 'anonymous', handler: beginHandler }),
-    ctx.webServer.register({ kind: 'exact', path: REVOKE_ROUTE, auth: 'anonymous', handler: revokeHandler })
+    ctx.webServer.register({ kind: 'exact', path: REVOKE_ROUTE, auth: 'anonymous', handler: revokeHandler }),
+    ctx.webServer.register({ kind: 'exact', path: OPEN_ROUTE, auth: 'anonymous', handler: openDirectoryHandler })
   ]);
 }
