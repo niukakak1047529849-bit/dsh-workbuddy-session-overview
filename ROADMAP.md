@@ -1,0 +1,122 @@
+# 会话总览 · 更新计划（Roadmap）
+
+目标：把「会话总览」从当前的 DSH + WorkBuddy 双来源只读列表，演进为**可覆盖国内主流 AI 助手、再逐步扩展到市面各类 AI 助手**的统一会话入口。
+
+原则（不变）：**只读、仅本机回环、不修改任何应用数据库、不上传聊天内容、不需要凭据、无安装期脚本**；某一家读取失败不影响其他来源。
+
+---
+
+## 现状（v1.0，已完成）
+
+| 项目 | 状态 |
+| --- | --- |
+| DSH 会话（`~/.dsh/storages/session_projcache/sessions/*.json`） | 已接入 |
+| WorkBuddy 会话（`~/.workbuddy/workbuddy.db` + `-wal`/`-shm`，临时副本只读） | 已接入 |
+| 来源标识、筛选、搜索、排序、刷新、复制 ID | 已实现 |
+| 兼容旧客户端路由 `/plugin-dsh-workbuddy-session-overview/sessions` | 已实现 |
+| GitHub 仓库 | `niukakak1047529849-bit/dsh-workbuddy-session-overview` |
+| 市场目录 PR | 待仓库满 1 天后提交 `catalog-entry.yml` |
+
+当前架构：`index.js`（Host，读取本地存储并暴露 loopback-only `GET` 路由）+ `client.js`（Client，侧边栏页面）。
+
+---
+
+## 下一版 v1.1：兼容更多国内 AI 助手（重点：豆包、Kimi、通义千问）
+
+### 1. 先做架构改造：可插拔适配器（Adapter）
+
+把 `readDshSessions` / `readWorkBuddySessions` 抽成统一接口，避免每加一家就往主文件里堆 if/else：
+
+```js
+// 归一化后的会话记录，UI 只认这一种结构
+{ id, source, title, preview, cwd, createdAt, updatedAt, turns, status, mode, model }
+
+// 每个适配器实现
+{ id, label, icon, color, detect(), read(home) }
+```
+
+- `index.js` 变为薄调度层：遍历已启用适配器 → 各自 `try/catch` → 汇总 `{ generatedAt, sources, sessions, errors }`，同时保留新旧两条路由。
+- 保留旧响应字段 `dsh` / `workbuddy`，确保已加载的旧客户端不报错。
+- 每个适配器独立超时（建议 1.5s）与错误字段，单家失败只显示该家错误徽标。
+
+### 2. 按存储形态分三批接入（本机已实地探明路径）
+
+**A 批 · SQLite 直读（零新增依赖，复用 `node:sqlite` + 临时副本只读，优先级最高）**
+
+| 助手 | 本机实测路径 | 关键表 / 字段 | 备注 |
+| --- | --- | --- | --- |
+| 通义千问 / Qwen Work | `%APPDATA%\QwenWorkCN\data\agents.db` | `chats(id, name, created_at, updated_at, deleted_at)`、`sub_chats`、`messages(searchable_text)`；本机实测 `chats=9`、`messages=20` | 与 WorkBuddy 同构，最易落地 |
+| Trae CN / VS Code 系 | `%APPDATA%\Trae CN\User\globalStorage\state.vscdb` | 会话索引 JSON 字段 | 需核对具体版本 schema |
+| CodeBuddy / Codex / Claude Code | `~/.codebuddy`、`~/.codex`、`~/.claude` | JSONL / SQLite 会话记录 | 按实际安装情况补测 |
+
+**B 批 · Chromium/Electron IndexedDB（豆包、Kimi 的主要历史所在地）**
+
+| 助手 | 本机实测路径 | 说明 |
+| --- | --- | --- |
+| 豆包 | `%LOCALAPPDATA%\Doubao\User Data\Default\IndexedDB\chrome_doubao-chat_0.indexeddb.leveldb`、`...\DoubaoStorage\Aida`、`...\saman_shell_db_storage` | LevelDB 格式，需只读快照读取器；运行时可能被占用 |
+| Kimi 桌面版 | `%APPDATA%\kimi-desktop\IndexedDB\https_www.kimi.com_0.indexeddb.leveldb`、`...\bridge-store\` | 同上，且部分会话可能只在云端 |
+
+实现策略：为 IndexedDB/LevelDB 做**只读快照 + 可选适配器包**（不写回、不修改原库；解析失败时优雅降级并提示「该应用仅云端保存或格式暂不支持」），保持核心包零依赖、无安装脚本。若解析依赖无法静态打包，则作为用户可选安装的辅助适配器，核心插件仍正常工作。
+
+**C 批 · 本机桥接（替代直接读库的补充通道）**
+
+- Kimi webbridge 守护进程本机监听 `127.0.0.1:10086`（见 `~/.kimi-webbridge/logs/desktop-daemon.log`）；豆包也有 `DoubaoLinkRouter`。
+- 仅在用户开启「本机桥接」时探测固定 loopback 端口，不发起任何外网请求、不读取凭据。
+
+### 3. UI 与体验升级
+
+- 顶部来源徽标改为**彩色图标 + 名称**（如 `DSH`、`WorkBuddy`、`豆包`、`Kimi`、`通义千问`），一眼区分。
+- 来源筛选从单选改为**多选标签**，并支持「按来源分组 / 按时间混排」切换。
+- 每家独立计数与错误提示；某家暂不支持时显示原因，而不是整页报错。
+- 轻量缓存（约 5s TTL）与加载态，避免频繁复制大数据库。
+- 语言包补齐 `locale/zh-CN.json`、`locale/en-US.json`；更新 README 支持矩阵与截图。
+
+### 4. v1.1 验收标准
+
+- [ ] 至少接入 **DSH + WorkBuddy + 通义千问 Qwen + 豆包 / Kimi**（≥4 家，含至少 1 家 LevelDB 来源）
+- [ ] 适配器可独立启停；关闭任一家后列表正常
+- [ ] 新旧两条 session 路由均返回 200，旧客户端无 404
+- [ ] 任一来源读取异常时其余来源仍正常展示，页面给出可读错误
+- [ ] 全程无外部网络请求、无凭据读取、无数据库写操作
+- [ ] `npm pack --dry-run` 与 DSH 插件加载通过；更新市场目录条目
+
+---
+
+## 再下一步 v2.0：接入市面所有 AI 助手（可持续扩展）
+
+「所有」无法靠硬编码穷举（各家的加密/云端/版本差异很大），因此 v2.0 的目标定为：**主流全覆盖 + 声明式扩展机制，让新助手无需改核心代码即可加入**。
+
+### 1. 适配器注册表与社区扩展
+
+- 建立 `adapters/registry.json` 与标准适配器包规范（目录约定 + 归一化输出 + 最小测试夹具）。
+- 内置通用模板：SQLite 表映射、JSON/JSONL 目录扫描、IndexedDB/LevelDB 快照、本机 HTTP 桥接、官方导出文件（JSON/JSONL/Markdown）导入。
+- 新增一个助手 ≈ 写一份声明式配置 + 一份样例数据测试，核心 `index.js` 不动。
+
+### 2. 覆盖波次
+
+| 波次 | 范围 |
+| --- | --- |
+| Wave 1 · 国内桌面/IDE | 豆包、Kimi、通义千问、腾讯元宝、Trae CN、CodeBuddy、智谱清言、文心一言/Comate、夸克、纳米 AI |
+| Wave 2 · 国际桌面/IDE | ChatGPT Desktop、Claude Desktop、Cursor、Windsurf、GitHub Copilot、Gemini、Perplexity、Open WebUI |
+| Wave 3 · CLI / Agent 运行时 | Claude Code、Codex CLI、Gemini CLI、Aider、Cline、Roo Code、OpenCode、Dify/本地模型前端 |
+
+### 3. 隐私、性能与兼容
+
+- 坚持只读 + loopback；如需云端会话（官方 API / 用户导出），必须**单独 opt-in**、不默认开启、不落盘凭据。
+- 大列表分页/虚拟滚动、增量索引缓存、只读快照避免 WAL 锁冲突、单源超时保护。
+- 适配各应用版本 schema 漂移：探测失败时报告「已安装但当前版本格式未识别」，便于快速补适配器。
+- 统一测试矩阵：Windows / macOS / Linux，中文与含空格用户名路径。
+
+### 4. 发布节奏
+
+每完成一个波次发布一个 minor 版本，同步更新 README 支持矩阵、市场目录条目与截图；适配器和核心包解耦，避免某家应用改版拖累整体可靠性。
+
+---
+
+## 需要你确认的优先级（建议）
+
+1. **先做 A 批（Qwen Work SQLite）+ 适配器重构**：成本低、见效快，可与现有 DSH/WorkBuddy 一起立刻验证多来源架构。
+2. **再做 B 批（豆包 / Kimi）**：需解决 LevelDB 只读解析与「仅云端会话」的边界，工作量最大，但正好对应你点名的两家。
+3. **v2.0 扩展机制**：等 ≥5 家接入后抽象注册表，避免过早设计。
+
+风险提示：豆包与 Kimi 的部分对话可能只保存在云端且本地无明文库，离线只读方案对此类会话无能为力；届时会明确标注「仅支持本地可见会话」，或由你决定是否另行开启需授权的云端通道。

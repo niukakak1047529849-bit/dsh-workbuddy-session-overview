@@ -6,6 +6,8 @@
 
 ![两个本地会话来源合并为带来源标识的侧边栏列表](docs/preview.png)
 
+后续版本计划（兼容豆包、Kimi、通义千问等国内助手，逐步扩展到市面各类 AI 助手）见 [ROADMAP.md](ROADMAP.md)。
+
 ## 安装
 
 在 DSH 的 **插件 → 添加插件** 中安装 `dsh-workbuddy-session-overview`，或执行：
