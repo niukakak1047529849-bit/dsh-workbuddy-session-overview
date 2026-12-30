@@ -26,11 +26,11 @@ Click **Session Overview** in the left sidebar. The page loads on demand and off
 - Source tabs: All / DSH / WorkBuddy / Qwen / Doubao / Kimi; search across title, preview, directory, status, model and ID
 - Sort by last activity, creation time, or title
 - Cloud-cached rows carry a `Cloud cache` tag; refresh and copy session ID; **Back to conversation** returns to the chat panel
-- **Account authorization**: opens a dialog (also registered in DSH Settings → Authorizations) with **Open official sign-in**, **Signed in, confirm authorization**, and **Revoke** for Doubao / Kimi / Qwen Work. The counters show how many cloud sessions are hidden while unauthorized.
+- **Account authorization**: opens a dialog (also registered in DSH Settings → Authorizations) with **Open official sign-in**, **Signed in, confirm authorization**, and **Revoke** for Doubao / Kimi / Qwen Work. Unauthorized cloud caches are marked `pending auth` and are never copied or scanned.
 
 ## Data access and limitations
 
-The Host aggregates sources through pluggable read-only adapters under `adapters/`. A failure in one source never blocks the others; the page shows a readable warning. SQLite and IndexedDB/LevelDB stores are always copied to a temporary directory before read-only queries, so an app holding an exclusive lock cannot conflict. Temporary copies are deleted immediately after reading.
+The Host aggregates sources concurrently through pluggable read-only adapters under `adapters/`. A failure in one source never blocks the others; the page shows a readable warning. SQLite and IndexedDB/LevelDB stores are always copied asynchronously to a temporary directory before read-only queries, so an app holding an exclusive lock cannot conflict. Temporary copies are deleted immediately after reading. Results are cached in memory for ~8 seconds and invalidated immediately on authorization or revocation.
 
 | Source | Local store | Notes |
 | --- | --- | --- |
