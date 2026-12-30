@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 export const inject = ['webServer'];
 
 const ROUTE = '/plugins/dsh-workbuddy-session-overview/sessions';
+const LEGACY_ROUTE = '/plugin-dsh-workbuddy-session-overview/sessions';
 const PREVIEW_LIMIT = 180;
 
 function readDshSessions(home) {
@@ -107,11 +108,7 @@ function readWorkBuddySessions(home) {
 }
 
 export function apply(ctx) {
-  return ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: ROUTE,
-    auth: 'anonymous',
-    handler: (req, res) => {
+  const handler = (req, res) => {
       if (req.method !== 'GET') {
         res.writeHead(405, { 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ error: 'method not allowed' }));
@@ -143,7 +140,11 @@ export function apply(ctx) {
         'cache-control': 'no-store',
         'content-length': Buffer.byteLength(body)
       });
-      res.end(body);
-    }
-  }));
+    res.end(body);
+  };
+  return ctx.effect(() => [
+    ctx.webServer.register({ kind: 'exact', path: ROUTE, auth: 'anonymous', handler }),
+    // Legacy route kept for clients loaded before the package rename.
+    ctx.webServer.register({ kind: 'exact', path: LEGACY_ROUTE, auth: 'anonymous', handler })
+  ]);
 }
