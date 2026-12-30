@@ -2,8 +2,8 @@
  * Client half of dsh-workbuddy-session-overview.
  *
  * Registers one sidebar navigation row and one keyed main-area page showing a
- * unified, filterable list of DSH and WorkBuddy sessions served by the Host
- * route /plugins/dsh-workbuddy-session-overview/sessions.
+ * unified, filterable list of sessions served by the Host route
+ * /plugins/dsh-workbuddy-session-overview/sessions.
  */
 window.__ModuleLoader__.load({
   id: 'dsh-workbuddy-session-overview',
@@ -19,16 +19,15 @@ window.__ModuleLoader__.load({
     const dict = {
       zh: {
         title: '会话总览',
-        subtitle: 'DSH 与 WorkBuddy 本地会话记录的统一视图',
+        subtitle: '本机各 AI 助手会话的统一只读视图（本地与云端缓存）',
         refresh: '刷新',
         loading: '加载中…',
         back: '返回对话',
-        dshCount: 'DSH',
-        workbuddyCount: 'WorkBuddy',
         shownCount: '当前显示',
+        totalCount: '全部会话',
         loadFailed: '读取失败：',
         partialUnavailable: '部分数据源不可用：',
-        searchPlaceholder: '搜索标题、目录、状态或 ID…',
+        searchPlaceholder: '搜索标题、目录、状态、模型或 ID…',
         searchLabel: '搜索会话',
         sourceFilter: '来源筛选',
         all: '全部',
@@ -40,20 +39,21 @@ window.__ModuleLoader__.load({
         copied: '已复制',
         copyId: '复制 ID',
         updated: '更新',
-        created: '创建'
+        created: '创建',
+        cloud: '云端缓存',
+        local: '本地'
       },
       en: {
         title: 'Session Overview',
-        subtitle: 'Unified view of local DSH and WorkBuddy sessions',
+        subtitle: 'Unified read-only view of local and cloud-cached AI assistant sessions',
         refresh: 'Refresh',
         loading: 'Loading…',
         back: 'Back to conversation',
-        dshCount: 'DSH',
-        workbuddyCount: 'WorkBuddy',
         shownCount: 'Shown',
+        totalCount: 'Total',
         loadFailed: 'Failed to load: ',
         partialUnavailable: 'Some sources are unavailable: ',
-        searchPlaceholder: 'Search title, directory, status or ID…',
+        searchPlaceholder: 'Search title, directory, status, model or ID…',
         searchLabel: 'Search sessions',
         sourceFilter: 'Filter by source',
         all: 'All',
@@ -65,7 +65,9 @@ window.__ModuleLoader__.load({
         copied: 'Copied',
         copyId: 'Copy ID',
         updated: 'Updated',
-        created: 'Created'
+        created: 'Created',
+        cloud: 'Cloud cache',
+        local: 'Local'
       }
     };
 
@@ -91,10 +93,11 @@ window.__ModuleLoader__.load({
       '.dsh-wbov-stats{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;}',
       '.dsh-wbov-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:12px;}',
       '.dsh-wbov-chip strong{color:var(--dsw-alias-label-primary);font-weight:600;}',
+      '.dsh-wbov-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none;}',
       '.dsh-wbov-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px;}',
       '.dsh-wbov-input,.dsh-wbov-select{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:8px;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;padding:7px 10px;}',
       '.dsh-wbov-input{flex:1 1 220px;min-width:180px;}',
-      '.dsh-wbov-tabs{display:inline-flex;padding:2px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);}',
+      '.dsh-wbov-tabs{display:inline-flex;flex-wrap:wrap;padding:2px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);}',
       '.dsh-wbov-tab{appearance:none;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;padding:5px 10px;cursor:pointer;}',
       '.dsh-wbov-tab[data-active="true"]{background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-weight:600;}',
       '.dsh-wbov-error,.dsh-wbov-warn{margin:0 0 12px;padding:9px 12px;border-radius:8px;border:1px solid var(--dsw-alias-state-error-primary);color:var(--dsw-alias-state-error-primary);font-size:12px;}',
@@ -104,12 +107,11 @@ window.__ModuleLoader__.load({
       '.dsh-wbov-row{padding:12px 14px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);}',
       '.dsh-wbov-row:hover{border-color:var(--dsw-alias-border-l2);}',
       '.dsh-wbov-rowhead{display:flex;align-items:center;gap:8px;min-width:0;}',
-      '.dsh-wbov-badge{flex:none;border-radius:5px;padding:2px 7px;font-size:11px;font-weight:600;letter-spacing:.02em;}',
-      '.dsh-wbov-badge[data-source="dsh"]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-brand-primary);border:1px solid var(--dsw-alias-border-l2);}',
-      '.dsh-wbov-badge[data-source="workbuddy"]{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);}',
+      '.dsh-wbov-badge{flex:none;border-radius:5px;padding:2px 7px;font-size:11px;font-weight:600;letter-spacing:.02em;color:#fff;}',
       '.dsh-wbov-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px;}',
       '.dsh-wbov-copy{flex:none;}',
       '.dsh-wbov-meta{margin-top:7px;display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--dsw-alias-label-secondary);font-size:11px;}',
+      '.dsh-wbov-cloud{flex:none;border-radius:5px;padding:1px 6px;font-size:10px;border:1px solid var(--dsw-alias-border-l2);}',
       '.dsh-wbov-preview{margin-top:7px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}',
       '.dsh-wbov-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;}'
     ].join('\n');
@@ -136,6 +138,28 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function normalizePayload(payload, t) {
+      if (!payload) return { sources: [], sessions: [], errors: [] };
+      // Support both the new multi-source payload and the legacy dsh/workbuddy shape.
+      if (Array.isArray(payload.sessions) && Array.isArray(payload.sources)) {
+        return {
+          sources: payload.sources,
+          sessions: payload.sessions,
+          errors: payload.errors || []
+        };
+      }
+      const dsh = (payload.dsh || []).map((r) => ({ ...r, source: 'dsh' }));
+      const wb = (payload.workbuddy || []).map((r) => ({ ...r, source: 'workbuddy' }));
+      return {
+        sources: [
+          { id: 'dsh', label: t('dshCount') || 'DSH', color: '#4f8cff', detected: true },
+          { id: 'workbuddy', label: t('workbuddyCount') || 'WorkBuddy', color: '#00b96b', detected: true }
+        ],
+        sessions: [...dsh, ...wb],
+        errors: payload.errors || []
+      };
+    }
+
     function OverviewPage(props) {
       const t = props.t;
       const localeId = props.localeId;
@@ -153,8 +177,7 @@ window.__ModuleLoader__.load({
         try {
           const res = await fetch(routeUrl(), { credentials: 'same-origin', signal });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const payload = await res.json();
-          setData(payload);
+          setData(await res.json());
         } catch (err) {
           if (err && err.name === 'AbortError') return;
           setError(err && err.message ? err.message : String(err));
@@ -169,23 +192,26 @@ window.__ModuleLoader__.load({
         return () => controller.abort();
       }, [load]);
 
-      const dsh = (data && data.dsh) || [];
-      const workbuddy = (data && data.workbuddy) || [];
-      const errors = (data && data.errors) || [];
+      const { sources, sessions, errors } = normalizePayload(data, t);
+      const sourceMap = useMemo(() => {
+        const m = {};
+        for (const s of sources) m[s.id] = s;
+        return m;
+      }, [sources]);
+      const labelOf = (id) => (sourceMap[id] && sourceMap[id].label) || id;
+      const colorOf = (id) => (sourceMap[id] && sourceMap[id].color) || '#8c8c8c';
 
       const rows = useMemo(() => {
-        const all = filter === 'dsh' ? dsh.map((r) => ({ ...r, source: 'dsh' }))
-          : filter === 'workbuddy' ? workbuddy.map((r) => ({ ...r, source: 'workbuddy' }))
-            : [...dsh, ...workbuddy];
+        const all = filter === 'all' ? sessions : sessions.filter((r) => r.source === filter);
         const q = query.trim().toLowerCase();
-        const matched = q ? all.filter((r) => [r.title, r.cwd, r.id, r.status, r.model]
+        const matched = q ? all.filter((r) => [r.title, r.preview, r.cwd, r.id, r.status, r.model, labelOf(r.source)]
           .some((v) => String(v || '').toLowerCase().includes(q))) : all;
         return matched.sort((a, b) => {
           if (sort === 'created') return (b.createdAt || 0) - (a.createdAt || 0);
           if (sort === 'title') return String(a.title).localeCompare(String(b.title), localeId || 'en');
           return (b.updatedAt || 0) - (a.updatedAt || 0);
         });
-      }, [dsh, workbuddy, filter, query, sort, localeId]);
+      }, [sessions, filter, query, sort, localeId, sourceMap]);
 
       const onCopy = async (id) => {
         try {
@@ -218,9 +244,14 @@ window.__ModuleLoader__.load({
           )
         ),
         h('div', { className: 'dsh-wbov-stats' },
-          h('span', { className: 'dsh-wbov-chip' }, t('dshCount'), ' ', h('strong', null, dsh.length)),
-          h('span', { className: 'dsh-wbov-chip' }, t('workbuddyCount'), ' ', h('strong', null, workbuddy.length)),
-          h('span', { className: 'dsh-wbov-chip' }, t('shownCount'), ' ', h('strong', null, rows.length))
+          h('span', { className: 'dsh-wbov-chip' }, t('totalCount'), ' ', h('strong', null, sessions.length)),
+          h('span', { className: 'dsh-wbov-chip' }, t('shownCount'), ' ', h('strong', null, rows.length)),
+          sources.map((s) =>
+            h('span', { className: 'dsh-wbov-chip', key: s.id },
+              h('span', { className: 'dsh-wbov-dot', style: { backgroundColor: s.color || '#8c8c8c' } }),
+              s.label, ' ', h('strong', null, sessions.filter((r) => r.source === s.id).length)
+            )
+          )
         ),
         error ? h('p', { className: 'dsh-wbov-error', role: 'alert' }, t('loadFailed') + error) : null,
         errors.length ? h('p', { className: 'dsh-wbov-warn' }, t('partialUnavailable') + errors.join('; ')) : null,
@@ -232,7 +263,7 @@ window.__ModuleLoader__.load({
             'aria-label': t('searchLabel')
           }),
           h('div', { className: 'dsh-wbov-tabs', role: 'group', 'aria-label': t('sourceFilter') },
-            [['all', t('all')], ['dsh', t('dshCount')], ['workbuddy', t('workbuddyCount')]].map(([key, label]) =>
+            [['all', t('all')], ...sources.map((s) => [s.id, s.label])].map(([key, label]) =>
               h('button', {
                 key, type: 'button', className: 'dsh-wbov-tab',
                 'data-active': filter === key ? 'true' : 'false',
@@ -254,10 +285,14 @@ window.__ModuleLoader__.load({
           : h('div', { className: 'dsh-wbov-list' }, rows.map((r) =>
             h('div', { className: 'dsh-wbov-row', key: `${r.source}:${r.id}` },
               h('div', { className: 'dsh-wbov-rowhead' },
-                h('span', { className: 'dsh-wbov-badge', 'data-source': r.source },
-                  r.source === 'dsh' ? t('dshCount') : t('workbuddyCount')
-                ),
+                h('span', {
+                  className: 'dsh-wbov-badge', 'data-source': r.source,
+                  style: { backgroundColor: colorOf(r.source) }
+                }, labelOf(r.source)),
                 h('span', { className: 'dsh-wbov-name', title: r.title }, r.title),
+                r.cloudCached
+                  ? h('span', { className: 'dsh-wbov-cloud', title: t('cloud') }, t('cloud'))
+                  : null,
                 h('button', {
                   type: 'button', className: 'dsh-wbov-btn dsh-wbov-copy',
                   onClick: () => onCopy(r.id)
@@ -288,6 +323,10 @@ window.__ModuleLoader__.load({
           const layout = softGet('layout');
           if (layout && typeof layout.selectPanel === 'function') layout.selectPanel(null);
         };
+        dict.zh.dshCount = 'DSH';
+        dict.zh.workbuddyCount = 'WorkBuddy';
+        dict.en.dshCount = 'DSH';
+        dict.en.workbuddyCount = 'WorkBuddy';
         return ctx.effect(() => {
           const disposers = [];
           disposers.push(ctx.locale.register(LOCALE_NS, 'zh', dict.zh));

@@ -6,18 +6,24 @@
 
 ---
 
-## 现状（v1.0，已完成）
+## 现状（v1.2.0，已完成）
 
 | 项目 | 状态 |
 | --- | --- |
 | DSH 会话（`~/.dsh/storages/session_projcache/sessions/*.json`） | 已接入 |
 | WorkBuddy 会话（`~/.workbuddy/workbuddy.db` + `-wal`/`-shm`，临时副本只读） | 已接入 |
-| 来源标识、筛选、搜索、排序、刷新、复制 ID | 已实现 |
+| 通义千问 Qwen Work（`%APPDATA%\QwenWorkCN\data\agents.db`，`chats`/`messages`） | 已接入 |
+| 豆包（IndexedDB LevelDB 云端会话列表本机缓存） | 已接入（基础解析） |
+| Kimi（IndexedDB LevelDB 云端会话列表本机缓存） | 已接入（基础解析） |
+| 彩色来源徽标、筛选、搜索、排序、刷新、复制 ID、云端缓存标签 | 已实现 |
+| 可插拔适配器 `adapters/` + 纯 JS 只读 LevelDB 扫描器 | 已实现 |
 | 兼容旧客户端路由 `/plugin-dsh-workbuddy-session-overview/sessions` | 已实现 |
 | GitHub 仓库 | `niukakak1047529849-bit/dsh-workbuddy-session-overview` |
-| 市场目录 PR | 待仓库满 1 天后提交 `catalog-entry.yml` |
+| 市场目录 PR | 待提交 `catalog-entry.yml` |
 
-当前架构：`index.js`（Host，读取本地存储并暴露 loopback-only `GET` 路由）+ `client.js`（Client，侧边栏页面）。
+当前架构：`index.js`（Host 薄调度层）+ `adapters/`（各助手只读适配器）+ `client.js`（Client 侧边栏页面）。本机实测 5 个来源共 86 条会话，`errors=[]`。
+
+**云端会话目标的实现路径**：豆包、Kimi 等桌面客户端登录后会把自己云端会话列表缓存到本机 IndexedDB，插件只读该缓存即可在「安装即用、无需插件单独登录」的前提下呈现云端对话；仅有云端且无本地缓存的会话仍需后续 opt-in 云端通道。
 
 ---
 
@@ -73,11 +79,12 @@
 
 ### 4. v1.1 验收标准
 
-- [ ] 至少接入 **DSH + WorkBuddy + 通义千问 Qwen + 豆包 / Kimi**（≥4 家，含至少 1 家 LevelDB 来源）
-- [ ] 适配器可独立启停；关闭任一家后列表正常
-- [ ] 新旧两条 session 路由均返回 200，旧客户端无 404
-- [ ] 任一来源读取异常时其余来源仍正常展示，页面给出可读错误
-- [ ] 全程无外部网络请求、无凭据读取、无数据库写操作
+- [x] 至少接入 **DSH + WorkBuddy + 通义千问 Qwen + 豆包 / Kimi**（5 家，含 LevelDB 来源）
+- [x] 适配器独立 try/catch；关闭任一家后列表正常
+- [x] 新旧两条 session 路由均返回 200，旧客户端无 404
+- [x] 任一来源读取异常时其余来源仍正常展示，页面给出可读错误
+- [x] 全程无外部网络请求、无凭据读取、无数据库写操作
+- [ ] 豆包/Kimi 标题与时间戳的完整解码（当前为启发式提取，部分会话标题会退化为 ID 占位）
 - [ ] `npm pack --dry-run` 与 DSH 插件加载通过；更新市场目录条目
 
 ---
