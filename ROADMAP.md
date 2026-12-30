@@ -6,7 +6,7 @@
 
 ---
 
-## 现状（v1.4.0，已完成）
+## 现状（v1.5.0，已完成）
 
 | 项目 | 状态 |
 | --- | --- |
@@ -15,6 +15,7 @@
 | 通义千问 Qwen Work（`%APPDATA%\QwenWorkCN\data\agents.db`，`chats`/`messages`） | 已接入 |
 | 豆包（IndexedDB LevelDB 云端会话列表本机缓存） | 已接入（基础解析，需账号授权） |
 | Kimi（IndexedDB LevelDB 云端会话列表本机缓存） | 已接入（基础解析，需账号授权） |
+| Codex（`~/.codex/state_*.sqlite` 与 `~/.codex/sqlite/codex.db` 的本地线程） | 已接入（v1.5.0；不展示 ChatGPT 账号同步的云端线程） |
 | 通义千问云端缓存 | 需账号授权后可见 |
 | 彩色来源徽标、筛选、搜索、排序、刷新、复制 ID、云端缓存标签 | 已实现 |
 | 可插拔适配器 `adapters/` + 纯 JS 只读 LevelDB 扫描器 | 已实现 |
@@ -25,12 +26,12 @@
 | 来源多选筛选、按来源分组 / 按时间混排切换 | 已实现（v1.3.3） |
 | 大列表分页（每页 50 条 + 加载更多，筛选/排序后重置） | 已实现（v1.4.0） |
 | 复制工作区路径、经 Host 校验后调用系统文件管理器打开目录 | 已实现（v1.4.0） |
-| locale 元数据（中/英）与当前五项来源、授权和新交互同步 | 已实现（v1.4.0） |
-| 单元测试（`node:test`，7 项：时间戳、UTF-16 解码、DSH 样例夹具、未授权云端缓存跳过） | 已实现（v1.4.0） |
+| locale 元数据（中/英）与当前六项来源、授权和新交互同步 | 已实现（v1.5.0） |
+| 单元测试（`node:test`，8 项：时间戳、UTF-16 解码、DSH 样例夹具、未授权云端缓存跳过、Codex 本地目录合并） | 已实现（v1.5.0） |
 | GitHub 仓库 | `niukakak1047529849-bit/dsh-workbuddy-session-overview` |
 | 市场目录 PR | 待提交 `catalog-entry.yml` |
 
-当前架构：`index.js`（Host 薄调度层 + 授权流程/凭据读写）+ `adapters/`（各助手只读适配器）+ `client.js`（Client 侧边栏页面 + 授权弹窗）。本机实测 88 条会话（DSH 27 / WorkBuddy 45 / 通义千问 9 / 豆包 1 / Kimi 6），`errors=[]`。
+当前架构：`index.js`（Host 薄调度层 + 授权流程/凭据读写）+ `adapters/`（各助手只读适配器）+ `client.js`（Client 侧边栏页面 + 授权弹窗）。本机实测 90 条会话（DSH 27 / WorkBuddy 45 / 通义千问 9 / 豆包 1 / Kimi 6 / Codex 2），`errors=[]`。
 
 **云端会话目标的实现路径**：豆包、Kimi 等桌面客户端登录后会把自己云端会话列表缓存到本机 IndexedDB；用户在官方客户端/网页登录后于 DSH 点击「已完成登录，确认授权」，插件把 `grant` 记录写入 DSH credentials，只读取该本机缓存并随时可撤销。不收集账号密码，也不代登录；仅有云端且无本地缓存的会话仍需后续 opt-in 云端通道。
 
