@@ -60,7 +60,11 @@ window.__ModuleLoader__.load({
         authDone: '授权成功，已载入云端缓存会话。',
         authRevoked: '已撤销授权，云端缓存会话已隐藏。',
         authCancelled: '已取消授权。',
-        authNeeded: '待授权'
+        authNeeded: '待授权',
+        viewTimeline: '按时间混排',
+        viewGrouped: '按来源分组',
+        viewLabel: '视图切换',
+        sourceCount: '条'
       },
       en: {
         title: 'Session Overview',
@@ -102,7 +106,11 @@ window.__ModuleLoader__.load({
         authDone: 'Authorized. Cloud-cached sessions are now loaded.',
         authRevoked: 'Revoked. Cloud-cached sessions are now hidden.',
         authCancelled: 'Authorization cancelled.',
-        authNeeded: 'pending auth'
+        authNeeded: 'pending auth',
+        viewTimeline: 'Timeline',
+        viewGrouped: 'Group by source',
+        viewLabel: 'View mode',
+        sourceCount: 'sessions'
       }
     };
 
@@ -169,6 +177,11 @@ window.__ModuleLoader__.load({
       '.dsh-wbov-authbtns{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto;}',
       '.dsh-wbov-link{color:var(--dsw-alias-brand-primary);text-decoration:none;}',
       '.dsh-wbov-notice{margin:14px 0 0;padding:9px 12px;border-radius:8px;border:1px solid var(--dsw-alias-state-success-primary);color:var(--dsw-alias-state-success-primary);font-size:12px;}'
+      ,'.dsh-wbov-groups{display:flex;flex-direction:column;gap:18px;}'
+      ,'.dsh-wbov-group{display:flex;flex-direction:column;gap:8px;}'
+      ,'.dsh-wbov-grouphead{display:flex;align-items:center;gap:8px;margin:0;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary);}'
+      ,'.dsh-wbov-groupcount{font-weight:400;opacity:.8;}'
+      ,'.dsh-wbov-viewtabs{display:inline-flex;padding:2px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);}'
     ].join('\n');
 
     function Icon(props) {
@@ -221,9 +234,10 @@ window.__ModuleLoader__.load({
       const [data, setData] = useState(null);
       const [loading, setLoading] = useState(true);
       const [error, setError] = useState('');
-      const [filter, setFilter] = useState('all');
+      const [selected, setSelected] = useState([]);
       const [query, setQuery] = useState('');
       const [sort, setSort] = useState('updated');
+      const [view, setView] = useState('timeline');
       const [copied, setCopied] = useState('');
       const [authOpen, setAuthOpen] = useState(false);
 
@@ -258,7 +272,7 @@ window.__ModuleLoader__.load({
       const colorOf = (id) => (sourceMap[id] && sourceMap[id].color) || '#8c8c8c';
 
       const rows = useMemo(() => {
-        const all = filter === 'all' ? sessions : sessions.filter((r) => r.source === filter);
+        const all = selected.length === 0 ? sessions : sessions.filter((r) => selected.includes(r.source));
         const q = query.trim().toLowerCase();
         const matched = q ? all.filter((r) => [r.title, r.preview, r.cwd, r.id, r.status, r.model, labelOf(r.source)]
           .some((v) => String(v || '').toLowerCase().includes(q))) : all;
@@ -267,7 +281,18 @@ window.__ModuleLoader__.load({
           if (sort === 'title') return String(a.title).localeCompare(String(b.title), localeId || 'en');
           return (b.updatedAt || 0) - (a.updatedAt || 0);
         });
-      }, [sessions, filter, query, sort, localeId, sourceMap]);
+      }, [sessions, selected, query, sort, localeId, sourceMap]);
+
+      const groups = useMemo(() => {
+        if (view !== 'grouped') return [];
+        return sources
+          .map((s) => ({ source: s, rows: rows.filter((r) => r.source === s.id) }))
+          .filter((g) => g.rows.length > 0);
+      }, [view, sources, rows]);
+
+      const toggleSource = (id) => {
+        setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+      };
 
       const onCopy = async (id) => {
         try {
@@ -326,12 +351,20 @@ window.__ModuleLoader__.load({
             'aria-label': t('searchLabel')
           }),
           h('div', { className: 'dsh-wbov-tabs', role: 'group', 'aria-label': t('sourceFilter') },
-            [['all', t('all')], ...sources.map((s) => [s.id, s.label])].map(([key, label]) =>
+            h('button', {
+              key: 'all', type: 'button', className: 'dsh-wbov-tab',
+              'data-active': selected.length === 0 ? 'true' : 'false',
+              'aria-pressed': selected.length === 0,
+              onClick: () => setSelected([])
+            }, t('all')),
+            ...sources.map((s) =>
               h('button', {
-                key, type: 'button', className: 'dsh-wbov-tab',
-                'data-active': filter === key ? 'true' : 'false',
-                onClick: () => setFilter(key)
-              }, label)
+                key: s.id, type: 'button', className: 'dsh-wbov-tab',
+                'data-active': selected.includes(s.id) ? 'true' : 'false',
+                'aria-pressed': selected.includes(s.id),
+                title: s.label,
+                onClick: () => toggleSource(s.id)
+              }, s.label)
             )
           ),
           h('select', {
@@ -341,11 +374,39 @@ window.__ModuleLoader__.load({
             h('option', { value: 'updated' }, t('sortUpdated')),
             h('option', { value: 'created' }, t('sortCreated')),
             h('option', { value: 'title' }, t('sortTitle'))
+          ),
+          h('div', { className: 'dsh-wbov-viewtabs', role: 'group', 'aria-label': t('viewLabel') },
+            [['timeline', t('viewTimeline')], ['grouped', t('viewGrouped')]].map(([key, label]) =>
+              h('button', {
+                key, type: 'button', className: 'dsh-wbov-tab',
+                'data-active': view === key ? 'true' : 'false',
+                'aria-pressed': view === key,
+                onClick: () => setView(key)
+              }, label)
+            )
           )
         ),
         !loading && rows.length === 0
           ? h('div', { className: 'dsh-wbov-empty' }, t('empty'))
-          : h('div', { className: 'dsh-wbov-list' }, rows.map((r) =>
+          : view === 'grouped'
+            ? h('div', { className: 'dsh-wbov-groups' }, groups.map((g) =>
+              h('section', { className: 'dsh-wbov-group', key: g.source.id },
+                h('h3', { className: 'dsh-wbov-grouphead' },
+                  h('span', {
+                    className: 'dsh-wbov-badge',
+                    style: { backgroundColor: colorOf(g.source.id) }
+                  }, labelOf(g.source.id)),
+                  h('span', { className: 'dsh-wbov-groupcount' }, `${g.rows.length} ${t('sourceCount')}`)
+                ),
+                h('div', { className: 'dsh-wbov-list' }, g.rows.map((r) => renderRow(r)))
+              )
+            ))
+            : h('div', { className: 'dsh-wbov-list' }, rows.map((r) => renderRow(r))),
+        authOpen ? h(AuthDialog, { t, localeId, onClose: () => setAuthOpen(false), onChanged: () => load() }) : null
+      );
+
+      function renderRow(r) {
+        return (
             h('div', { className: 'dsh-wbov-row', key: `${r.source}:${r.id}` },
               h('div', { className: 'dsh-wbov-rowhead' },
                 h('span', {
@@ -371,9 +432,8 @@ window.__ModuleLoader__.load({
               ),
               r.preview ? h('div', { className: 'dsh-wbov-preview' }, r.preview) : null
             )
-          )),
-        authOpen ? h(AuthDialog, { t, localeId, onClose: () => setAuthOpen(false), onChanged: () => load() }) : null
-      );
+        );
+      }
     }
 
     function AuthDialog(props) {
