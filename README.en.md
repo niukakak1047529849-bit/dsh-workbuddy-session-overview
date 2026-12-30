@@ -6,7 +6,7 @@ A DeepSeek Harness (DSH) bundle that adds a **Session Overview** entry to the si
 
 ![Two local session sources merged into one badge-labeled sidebar list](docs/preview.png)
 
-Supported sources: **DSH, WorkBuddy, Qwen Work, Doubao, Kimi**. Doubao and Kimi entries are read from the cloud conversation-list cache that their desktop apps keep locally after sign-in, so no separate plugin login is required. See [ROADMAP.md](ROADMAP.md) for what comes next.
+Supported sources: **DSH, WorkBuddy, Qwen Work, Doubao, Kimi**. DSH and WorkBuddy local sessions appear immediately. Cloud conversation-list caches from Doubao, Kimi and Qwen Work are hidden until you explicitly sign in with the official client/web page and confirm **Account authorization** (top-right button), and can be revoked at any time. See [ROADMAP.md](ROADMAP.md) for what comes next.
 
 ## Install
 
@@ -26,6 +26,7 @@ Click **Session Overview** in the left sidebar. The page loads on demand and off
 - Source tabs: All / DSH / WorkBuddy / Qwen / Doubao / Kimi; search across title, preview, directory, status, model and ID
 - Sort by last activity, creation time, or title
 - Cloud-cached rows carry a `Cloud cache` tag; refresh and copy session ID; **Back to conversation** returns to the chat panel
+- **Account authorization**: opens a dialog (also registered in DSH Settings → Authorizations) with **Open official sign-in**, **Signed in, confirm authorization**, and **Revoke** for Doubao / Kimi / Qwen Work. The counters show how many cloud sessions are hidden while unauthorized.
 
 ## Data access and limitations
 
@@ -36,13 +37,15 @@ The Host aggregates sources through pluggable read-only adapters under `adapters
 | DSH | `~/.dsh/storages/session_projcache/sessions/*.json` | Local sessions |
 | WorkBuddy | `~/.workbuddy/workbuddy.db` (+ `-wal`/`-shm`) | Local workspace sessions |
 | Qwen Work | `%APPDATA%\QwenWorkCN\data\agents.db` (`chats` / `messages`) | Local workspace sessions |
-| Doubao | `%LOCALAPPDATA%\Doubao\User Data\Default\IndexedDB\chrome_doubao-chat_0.indexeddb.leveldb` | Local mirror of the cloud conversation list (requires signed-in desktop app) |
-| Kimi | `%APPDATA%\kimi-desktop\IndexedDB\https_www.kimi.com_0.indexeddb.leveldb` | Local mirror of the cloud conversation list (requires signed-in desktop app) |
+| Doubao | `%LOCALAPPDATA%\Doubao\User Data\Default\IndexedDB\chrome_doubao-chat_0.indexeddb.leveldb` | Local mirror of the cloud conversation list (requires account authorization + signed-in desktop app) |
+| Kimi | `%APPDATA%\kimi-desktop\IndexedDB\https_www.kimi.com_0.indexeddb.leveldb` | Local mirror of the cloud conversation list (requires account authorization + signed-in desktop app) |
+
+Authorization records are stored as `grant` credentials in DSH's credential store (key `dsh-workbuddy-session-overview/<source>`) solely to gate reading the local cloud cache. The plugin **never collects usernames, passwords or tokens** and never signs in on your behalf; revoking immediately hides those sessions again. The flows are also registered with `ctx.authorization` so they appear in DSH's authorization settings.
 
 - IndexedDB/LevelDB scanning uses the built-in pure-JS read-only reader `adapters/leveldb.js` (including Snappy decompression); no native bindings, no writes.
-- Host routes `/plugins/dsh-workbuddy-session-overview/sessions` and `/plugin-dsh-workbuddy-session-overview/sessions` (legacy compatibility) accept loopback-only `GET` requests. No credentials, remote requests, or install scripts.
+- Host routes `/plugins/dsh-workbuddy-session-overview/sessions` and `/plugin-dsh-workbuddy-session-overview/sessions` (legacy compatibility) accept loopback-only `GET` requests; authorization grant/revoke routes accept loopback-only `POST` requests. No remote requests or install scripts.
 - **Read-only**: the plugin never modifies, migrates or resumes sessions; listed sessions are for overview only.
-- **Cloud boundary**: cloud sessions are visible only when the corresponding desktop app is signed in and has mirrored its conversation list locally. A cloud-only conversation with no local cache cannot be read offline; an opt-in cloud channel is a possible future extension.
+- **Cloud boundary**: cloud sessions are visible only when explicitly authorized and the corresponding desktop app is signed in and has mirrored its conversation list locally. A cloud-only conversation with no local cache cannot be read offline.
 
 ## Publishing checklist (maintainers)
 
