@@ -6,7 +6,7 @@
 
 ---
 
-## 现状（v1.3.0，已完成）
+## 现状（v1.3.1，已完成）
 
 | 项目 | 状态 |
 | --- | --- |
@@ -20,6 +20,7 @@
 | 可插拔适配器 `adapters/` + 纯 JS 只读 LevelDB 扫描器 | 已实现 |
 | 兼容旧客户端路由 `/plugin-dsh-workbuddy-session-overview/sessions` | 已实现 |
 | 官方登录 + 本机确认的账号授权（授权弹窗 + DSH 授权流程，可撤销） | 已实现 |
+| 未授权时跳过云端 LevelDB 快照/扫描；适配器并发读取 + 8s 内存缓存 | 已实现 |
 | GitHub 仓库 | `niukakak1047529849-bit/dsh-workbuddy-session-overview` |
 | 市场目录 PR | 待提交 `catalog-entry.yml` |
 
