@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const fsp = fs.promises;
 const PREVIEW_LIMIT = 180;
 
-function cleanTitle(text, fallback) {
+export function cleanTitle(text, fallback) {
   const s = String(text || '').replace(/\s+/g, ' ').trim();
   return s ? s.slice(0, PREVIEW_LIMIT) : fallback;
 }
@@ -220,7 +220,7 @@ function coherentChinese(run) {
   return s;
 }
 
-function cjkTitleFrom(value, marker) {
+export function cjkTitleFrom(value, marker) {
   const latin = value.toString('latin1');
   const at = marker ? latin.indexOf(marker) : -1;
   const start = at >= 0 ? at : 0;
@@ -250,7 +250,7 @@ function cjkTitleFrom(value, marker) {
 
 // Blink/V8 IndexedDB structured clone stores Numbers as a 1-byte tag ('N')
 // followed by an 8-byte little-endian IEEE754 double.
-function structuredTimes(value, field) {
+export function structuredTimes(value, field) {
   const s = value.toString('latin1');
   const needle = String.fromCharCode(field.length) + field + 'N';
   const out = [];
@@ -266,7 +266,7 @@ function structuredTimes(value, field) {
 
 // Read a V8 two-byte string immediately following a known structured-clone
 // field marker (e.g. "\x04name\x63"): tag 0x63, 1-byte byte length, UTF-16LE.
-function utf16Field(value, marker) {
+export function utf16Field(value, marker) {
   const latin = value.toString('latin1');
   const at = latin.indexOf(marker);
   if (at < 0) return '';
@@ -277,7 +277,7 @@ function utf16Field(value, marker) {
   return value.toString('utf16le', pos + 1, pos + 1 + byteLen);
 }
 
-function secondsOrMsToMs(v) {
+export function secondsOrMsToMs(v) {
   if (!v) return 0;
   return v > 1e12 ? v : v * 1000;
 }
