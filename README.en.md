@@ -2,7 +2,7 @@
 
 [中文说明](README.md)
 
-A DeepSeek Harness (DSH) bundle that adds a **Session Overview** entry to the sidebar. It merges sessions from multiple local AI assistants into one read-only list with colored source badges, multi-select source filters, a grouped-by-source / mixed-timeline view switch, keyword search, sorting, refresh, and copy-ID.
+A DeepSeek Harness (DSH) bundle that adds a **Session Overview** entry to the sidebar. It merges sessions from multiple local AI assistants into one read-only list with colored source badges, multi-select source filters, a grouped-by-source / mixed-timeline view switch, keyword search, sorting, pagination, refresh, copy-ID / copy workspace path and open-folder actions.
 
 ![Two local session sources merged into one badge-labeled sidebar list](docs/preview.png)
 
@@ -22,11 +22,13 @@ Requires DSH `^0.4.0-rc.1` and Node `>=22.19.0` (for `node:sqlite`). No third-pa
 
 Click **Session Overview** in the left sidebar. The page loads on demand and offers:
 
-- Total / shown / per-source count chips with colored dots
+- Total / shown (rows currently rendered on this page) / per-source count chips with colored dots
 - Source tabs are multi-select: All / DSH / WorkBuddy / Qwen / Doubao / Kimi; pick any combination of sources (click All to show every source again); search across title, preview, directory, status, model and ID
 - View switch: **Timeline** (all selected sources mixed together by the chosen sort order) or **Group by source** (one section per source with its badge and count, sorted by the same rule)
 - Sort by last activity, creation time, or title
-- Cloud-cached rows carry a `Cloud cache` tag; refresh and copy session ID; **Back to conversation** returns to the chat panel
+- Pagination: 50 rows per page with a `Showing X of Y` footer and a `Load more` button; changing filters, search, sort or view resets to the first page
+- Per-row actions: copy session ID; when a row has a workspace directory, `Copy path` and `Open folder` (opens that folder in the OS file manager)
+- Cloud-cached rows carry a `Cloud cache` tag; refresh; **Back to conversation** returns to the chat panel
 - **Account authorization**: opens a dialog (also registered in DSH Settings → Authorizations) with **Open official sign-in**, **Signed in, confirm authorization**, and **Revoke** for Doubao / Kimi / Qwen Work. Unauthorized cloud caches are marked `pending auth` and are never copied or scanned.
 
 ## Data access and limitations
@@ -47,8 +49,19 @@ Authorization records are stored as `grant` credentials in DSH's credential stor
 - The Kimi adapter decodes structured-clone `createdAt`/`updatedAt`/`ts` millisecond timestamps, merges temporary conversation records by canonical ID, and always decodes UTF-16LE from even-length buffers (avoiding a Node 24.19 heap-corruption crash).
 - The locally mirrored Doubao conversation list exposes bot metadata such as the bot name but no conversation title, so Doubao titles and timestamps remain heuristic and may fall back to placeholder titles or `—`.
 - Host routes `/plugins/dsh-workbuddy-session-overview/sessions` and `/plugin-dsh-workbuddy-session-overview/sessions` (legacy compatibility) accept loopback-only `GET` requests; authorization grant/revoke routes accept loopback-only `POST` requests. No remote requests or install scripts.
+- The `Open folder` route `/plugins/dsh-workbuddy-session-overview/open-directory` accepts only loopback same-origin `POST` requests and only opens local directories that actually appeared in the collected session list (checked to exist and be a directory), handing them to the system file manager (`explorer.exe` on Windows / `open` on macOS / `xdg-open` on Linux). The plugin writes no files itself.
 - **Read-only**: the plugin never modifies, migrates or resumes sessions; listed sessions are for overview only.
 - **Cloud boundary**: cloud sessions are visible only when explicitly authorized and the corresponding desktop app is signed in and has mirrored its conversation list locally. A cloud-only conversation with no local cache cannot be read offline.
+
+## Development & tests
+
+No third-party dependencies. Node's built-in test runner covers structured-clone timestamps, UTF-16 title decoding, a DSH fixture and the unauthorized-cloud-cache skip logic:
+
+```sh
+npm test
+```
+
+Tests live in `test/adapters.test.js` (not included in the npm tarball).
 
 ## Publishing checklist (maintainers)
 
