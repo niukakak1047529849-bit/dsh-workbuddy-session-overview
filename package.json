@@ -1,6 +1,6 @@
 {
   "name": "dsh-workbuddy-session-overview",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "A sidebar page that merges local sessions with authorized cloud caches from DSH, WorkBuddy, Qwen, Doubao and Kimi, with source badges, account authorization, filtering, search and sorting.",
   "keywords": [
     "dsh-plugin",
