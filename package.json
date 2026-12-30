@@ -1,7 +1,7 @@
 {
   "name": "dsh-workbuddy-session-overview",
-  "version": "1.4.0",
-  "description": "A sidebar page that merges local sessions with authorized cloud caches from DSH, WorkBuddy, Qwen, Doubao and Kimi, with source badges, multi-select source filters, grouped/timeline views, pagination, copy workspace path/open folder, account authorization, search and sorting.",
+  "version": "1.5.0",
+  "description": "A sidebar page that merges local sessions with authorized cloud caches from DSH, WorkBuddy, Qwen, Doubao, Kimi and Codex, with source badges, multi-select source filters, grouped/timeline views, pagination, copy workspace path/open folder, account authorization, search and sorting.",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
@@ -9,6 +9,7 @@
     "doubao",
     "kimi",
     "qwen",
+    "codex",
     "sessions",
     "sidebar"
   ],
