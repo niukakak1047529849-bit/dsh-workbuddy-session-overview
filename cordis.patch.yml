@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-workbuddy-session-overview
+      name: 'dsh-workbuddy-session-overview'
+      config: {}
