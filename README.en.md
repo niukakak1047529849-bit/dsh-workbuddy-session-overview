@@ -43,6 +43,7 @@ The Host aggregates sources concurrently through pluggable read-only adapters un
 Authorization records are stored as `grant` credentials in DSH's credential store (key `dsh-workbuddy-session-overview/<source>`) solely to gate reading the local cloud cache. The plugin **never collects usernames, passwords or tokens** and never signs in on your behalf; revoking immediately hides those sessions again. The flows are also registered with `ctx.authorization` so they appear in DSH's authorization settings.
 
 - IndexedDB/LevelDB scanning uses the built-in pure-JS read-only reader `adapters/leveldb.js` (including Snappy decompression); no native bindings, no writes.
+- The Kimi adapter decodes structured-clone `createdAt`/`updatedAt`/`ts` millisecond timestamps, merges temporary conversation records by canonical ID, and always decodes UTF-16LE from even-length buffers (avoiding a Node 24.19 heap-corruption crash).
 - Host routes `/plugins/dsh-workbuddy-session-overview/sessions` and `/plugin-dsh-workbuddy-session-overview/sessions` (legacy compatibility) accept loopback-only `GET` requests; authorization grant/revoke routes accept loopback-only `POST` requests. No remote requests or install scripts.
 - **Read-only**: the plugin never modifies, migrates or resumes sessions; listed sessions are for overview only.
 - **Cloud boundary**: cloud sessions are visible only when explicitly authorized and the corresponding desktop app is signed in and has mirrored its conversation list locally. A cloud-only conversation with no local cache cannot be read offline.
