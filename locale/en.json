@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session Overview",
+    "description": "Adds a Session Overview entry to the sidebar that merges local DSH and WorkBuddy sessions with source badges, filtering, search, sorting and ID copy. Read-only: it does not modify or migrate session data.",
+    "detail": "docs/DETAIL.md"
+  }
+}
