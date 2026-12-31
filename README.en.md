@@ -27,6 +27,7 @@ Click **Session Overview** in the left sidebar. The page loads on demand and off
 - View switch: **Timeline** (all selected sources mixed together by the chosen sort order) or **Group by source** (one section per source with its badge and count, sorted by the same rule)
 - Sort by last activity, creation time, or title
 - Pagination: 50 rows per page with a `Showing X of Y` footer and a `Load more` button; changing filters, search, sort or view resets to the first page
+- Virtual scrolling: automatically enabled in Timeline view when more than 200 rows match (renders only the visible window with measured row heights, marked `Virtual scrolling active` in the footer); smaller lists and Group by source keep pagination
 - Per-row actions: copy session ID; when a row has a workspace directory, `Copy path` and `Open folder` (opens that folder in the OS file manager)
 - Cloud-cached rows carry a `Cloud cache` tag; refresh; **Back to conversation** returns to the chat panel
 - **Account authorization**: opens a dialog (also registered in DSH Settings → Authorizations) with **Open official sign-in**, **Signed in, confirm authorization**, and **Revoke** for Doubao / Kimi / Qwen Work. Unauthorized cloud caches are marked `pending auth` and are never copied or scanned.
