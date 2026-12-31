@@ -10,7 +10,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react');
     const h = React.createElement;
-    const { useState, useEffect, useMemo, useCallback } = React;
+    const { useState, useEffect, useMemo, useCallback, useRef } = React;
 
     const PANEL_ID = 'dsh-workbuddy-session-overview';
     const ROUTE = '/plugins/dsh-workbuddy-session-overview/sessions';
@@ -20,6 +20,9 @@ window.__ModuleLoader__.load({
     const OPEN_ROUTE = '/plugins/dsh-workbuddy-session-overview/open-directory';
     const LOCALE_NS = 'dsh-workbuddy-session-overview';
     const PAGE_SIZE = 50;
+    const VIRTUAL_THRESHOLD = 200;
+    const EST_ROW_HEIGHT = 112;
+    const VIRTUAL_OVERSCAN = 6;
 
     const dict = {
       zh: {
@@ -73,7 +76,8 @@ window.__ModuleLoader__.load({
         loadMore: '加载更多',
         showing: '已显示',
         of: ' / 共 ',
-        unit: ' 条'
+        unit: ' 条',
+        virtualized: '虚拟滚动已启用'
       },
       en: {
         title: 'Session Overview',
@@ -126,7 +130,8 @@ window.__ModuleLoader__.load({
         loadMore: 'Load more',
         showing: 'Showing',
         of: ' of ',
-        unit: ''
+        unit: '',
+        virtualized: 'Virtual scrolling active'
       }
     };
 
@@ -201,6 +206,9 @@ window.__ModuleLoader__.load({
       ,'.dsh-wbov-pathwrap{display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:100%;min-width:0;}'
       ,'.dsh-wbov-mini{padding:2px 8px;border-radius:6px;font-size:11px;}'
       ,'.dsh-wbov-more{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:14px;color:var(--dsw-alias-label-secondary);font-size:12px;}'
+      ,'.dsh-wbov-vlist{max-height:65vh;overflow:auto;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;padding:4px 8px;background:var(--dsw-alias-bg-layer-2);}'
+      ,'.dsh-wbov-vspacer{position:relative;width:100%;}'
+      ,'.dsh-wbov-vrow{position:absolute;left:0;right:0;padding-bottom:8px;}'
     ].join('\n');
 
     function Icon(props) {
@@ -245,6 +253,90 @@ window.__ModuleLoader__.load({
         sessions: [...dsh, ...wb],
         errors: payload.errors || []
       };
+    }
+
+    function VirtualList(props) {
+      const { items, renderItem, keyOf, estimate = EST_ROW_HEIGHT, overscan = VIRTUAL_OVERSCAN } = props;
+      const viewport = useRef(null);
+      const nodes = useRef({});
+      const [viewportHeight, setViewportHeight] = useState(0);
+      const [scrollTop, setScrollTop] = useState(0);
+      const [heights, setHeights] = useState({});
+
+      const offsets = useMemo(() => {
+        const out = new Array(items.length + 1);
+        out[0] = 0;
+        for (let i = 0; i < items.length; i++) {
+          const key = keyOf(items[i]);
+          out[i + 1] = out[i] + (Number(heights[key]) > 0 ? heights[key] : estimate);
+        }
+        return out;
+      }, [items, heights, keyOf, estimate]);
+      const totalHeight = offsets[items.length] || 0;
+
+      useEffect(() => {
+        const el = viewport.current;
+        if (!el) return;
+        el.scrollTop = 0;
+        setScrollTop(0);
+      }, [items]);
+
+      useEffect(() => {
+        const el = viewport.current;
+        if (!el || typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(() => setViewportHeight(el.clientHeight));
+        observer.observe(el);
+        setViewportHeight(el.clientHeight);
+        return () => observer.disconnect();
+      }, []);
+
+      let start = 0;
+      while (start < items.length && offsets[start + 1] <= scrollTop) start++;
+      let end = start;
+      const bottom = scrollTop + (viewportHeight || 600);
+      while (end < items.length && offsets[end] < bottom) end++;
+      const from = Math.max(0, start - overscan);
+      const to = Math.min(items.length, end + overscan);
+      const visible = items.slice(from, to);
+
+      useEffect(() => {
+        if (typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver((entries) => {
+          const updates = {};
+          for (const entry of entries) {
+            const key = entry.target.getAttribute('data-vkey');
+            const measured = Math.ceil(entry.target.getBoundingClientRect().height);
+            if (key && measured > 0 && Math.abs((heights[key] || estimate) - measured) > 1) {
+              updates[key] = measured;
+            }
+          }
+          if (Object.keys(updates).length) setHeights((cur) => ({ ...cur, ...updates }));
+        });
+        for (const node of Object.values(nodes.current)) {
+          if (node) observer.observe(node);
+        }
+        return () => observer.disconnect();
+      }, [from, to, heights, estimate]);
+
+      return h('div', {
+        ref: viewport, className: 'dsh-wbov-vlist',
+        onScroll: (e) => setScrollTop(e.currentTarget.scrollTop)
+      },
+        h('div', { className: 'dsh-wbov-vspacer', style: { height: `${totalHeight}px` } },
+          visible.map((item, i) => {
+            const index = from + i;
+            const key = keyOf(item);
+            return h('div', {
+              key, className: 'dsh-wbov-vrow', 'data-vkey': key,
+              style: { top: `${offsets[index]}px` },
+              ref: (node) => {
+                if (node) nodes.current[key] = node;
+                else delete nodes.current[key];
+              }
+            }, renderItem(item));
+          })
+        )
+      );
     }
 
     function OverviewPage(props) {
@@ -319,6 +411,9 @@ window.__ModuleLoader__.load({
       const shownCount = view === 'grouped'
         ? groups.reduce((n, g) => n + Math.min(g.rows.length, limit), 0)
         : Math.min(rows.length, limit);
+      const virtualized = view === 'timeline' && rows.length > VIRTUAL_THRESHOLD;
+      const effectiveShown = virtualized ? rows.length : shownCount;
+      const rowKeyOf = useCallback((r) => `${r.source}:${r.id}`, []);
 
       const toggleSource = (id) => {
         setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
@@ -377,7 +472,7 @@ window.__ModuleLoader__.load({
         ),
         h('div', { className: 'dsh-wbov-stats' },
           h('span', { className: 'dsh-wbov-chip' }, t('totalCount'), ' ', h('strong', null, sessions.length)),
-          h('span', { className: 'dsh-wbov-chip' }, t('shownCount'), ' ', h('strong', null, shownCount)),
+          h('span', { className: 'dsh-wbov-chip' }, t('shownCount'), ' ', h('strong', null, effectiveShown)),
           sources.map((s) =>
             h('span', { className: 'dsh-wbov-chip', key: s.id },
               h('span', { className: 'dsh-wbov-dot', style: { backgroundColor: s.color || '#8c8c8c' } }),
@@ -449,10 +544,14 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'dsh-wbov-list' }, g.rows.slice(0, limit).map((r) => renderRow(r)))
               )
             ))
-            : h('div', { className: 'dsh-wbov-list' }, rows.slice(0, limit).map((r) => renderRow(r))),
+            : virtualized
+              ? h(VirtualList, { items: rows, keyOf: rowKeyOf, renderItem: renderRow })
+              : h('div', { className: 'dsh-wbov-list' }, rows.slice(0, limit).map((r) => renderRow(r))),
         rows.length > 0 ? h('div', { className: 'dsh-wbov-more' },
-          h('span', null, `${t('showing')} ${shownCount}${t('of')}${rows.length}${t('unit')}`),
-          shownCount < rows.length
+          h('span', null, virtualized
+            ? `${t('showing')} ${rows.length}${t('of')}${rows.length}${t('unit')} · ${t('virtualized')}`
+            : `${t('showing')} ${shownCount}${t('of')}${rows.length}${t('unit')}`),
+          !virtualized && shownCount < rows.length
             ? h('button', {
               type: 'button', className: 'dsh-wbov-btn',
               onClick: () => setLimit((n) => n + PAGE_SIZE)
