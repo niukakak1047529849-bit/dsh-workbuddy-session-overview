@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Session Overview",
-    "description": "Adds a Session Overview entry to the sidebar that merges DSH, WorkBuddy, Qwen Work, Doubao, Kimi and Codex sessions with colored source badges, multi-select source filters, grouped-by-source / mixed-timeline views, search, sorting, pagination, copy workspace path and open folder. Cloud caches are read only after you sign in with the official app and explicitly authorize, and authorization can be revoked anytime. Read-only: it never modifies or migrates session data.",
+    "description": "Adds a Session Overview entry to the sidebar that merges DSH, WorkBuddy, Qwen Work, Doubao, Kimi and Codex sessions with colored source badges, multi-select source filters, grouped-by-source / mixed-timeline views, search, sorting, pagination, virtual scrolling for large lists, copy workspace path and open folder. Cloud caches are read only after you sign in with the official app and explicitly authorize, and authorization can be revoked anytime. Read-only: it never modifies or migrates session data.",
     "detail": "docs/DETAIL.md"
   }
 }
