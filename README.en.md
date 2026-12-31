@@ -58,7 +58,7 @@ Authorization records are stored as `grant` credentials in DSH's credential stor
 
 ## Development & tests
 
-No third-party dependencies. Node's built-in test runner covers structured-clone timestamps, UTF-16 title decoding, a DSH fixture, the unauthorized-cloud-cache skip logic and Codex local catalog merging (including skipping synced cloud threads):
+No third-party dependencies. Node's built-in test runner covers structured-clone timestamps, UTF-16 title decoding, a DSH fixture, the unauthorized-cloud-cache skip logic, Codex local catalog merging (including skipping synced cloud threads) and Qwen second/millisecond timestamp normalization:
 
 ```sh
 npm test
