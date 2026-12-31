@@ -225,11 +225,14 @@ window.__ModuleLoader__.load({
     }
 
     function fmtTime(ms, localeId) {
-      if (!ms) return '—';
+      const raw = Number(ms);
+      if (!raw) return '—';
+      // Tolerate adapters that still emit Unix seconds instead of milliseconds.
+      const value = raw > 0 && raw < 1e11 ? raw * 1000 : raw;
       try {
-        return new Date(ms).toLocaleString(localeId || undefined, { hour12: false });
+        return new Date(value).toLocaleString(localeId || undefined, { hour12: false });
       } catch {
-        return String(ms);
+        return String(value);
       }
     }
 
