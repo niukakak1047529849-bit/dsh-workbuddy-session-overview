@@ -11,6 +11,7 @@ import {
   utf16Field,
   secondsOrMsToMs,
   dshAdapter,
+  qwenAdapter,
   codexAdapter,
   collectSessions
 } from '../adapters/index.js';
@@ -225,4 +226,31 @@ test('codexAdapter merges state threads with the local catalog and skips synced 
   assert.equal(catalogOnly.createdAt, 1790400000500);
   assert.equal(catalogOnly.updatedAt, 1790400100250);
   assert.equal(catalogOnly.cwd, '');
+});
+
+test('qwenAdapter normalizes both millisecond and second timestamps to ms', async (t) => {
+  const home = makeHome(t);
+  const dir = path.join(home, 'AppData', 'Roaming', 'QwenWorkCN', 'data');
+  fs.mkdirSync(dir, { recursive: true });
+  const db = new DatabaseSync(path.join(dir, 'agents.db'));
+  db.exec(
+    'CREATE TABLE chats (id TEXT, name TEXT, created_at REAL, updated_at REAL, deleted_at REAL, chat_type TEXT, worktree_path TEXT);'
+    + 'CREATE TABLE messages (chat_id TEXT, sequence INTEGER, searchable_text TEXT);'
+  );
+  const insert = db.prepare('INSERT INTO chats VALUES (?, ?, ?, ?, ?, ?, ?)');
+  insert.run('ms-chat', '毫秒时间戳会话', 1790000000000, 1790000100000, null, 'task', 'C:\\work\\ms');
+  insert.run('s-chat', '秒时间戳会话', 1790000000, 1790000200, null, 'task', 'C:\\work\\s');
+  db.close();
+
+  const rows = await qwenAdapter.read(home);
+  const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+  assert.equal(rows.length, 2);
+  assert.equal(byId['ms-chat'].createdAt, 1790000000000);
+  assert.equal(byId['ms-chat'].updatedAt, 1790000100000);
+  assert.equal(byId['s-chat'].createdAt, 1790000000000);
+  assert.equal(byId['s-chat'].updatedAt, 1790000200000);
+  for (const r of rows) {
+    assert.ok(r.createdAt > 1e12, `${r.id} createdAt must be milliseconds`);
+    assert.ok(r.updatedAt > 1e12, `${r.id} updatedAt must be milliseconds`);
+  }
 });
