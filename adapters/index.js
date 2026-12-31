@@ -164,8 +164,8 @@ export const qwenAdapter = {
           + ' ORDER BY COALESCE(c.updated_at, c.created_at) DESC'
         ).all();
         return rows.map((r) => {
-          const createdAt = Number(r.created_at) || 0;
-          const updatedAt = Number(r.updated_at) || createdAt;
+          const createdAt = secondsOrMsToMs(Number(r.created_at) || 0);
+          const updatedAt = secondsOrMsToMs(Number(r.updated_at) || 0) || createdAt;
           return {
             id: String(r.id),
             source: 'qwen',
@@ -173,7 +173,7 @@ export const qwenAdapter = {
             preview: String(r.first_prompt || '').slice(0, PREVIEW_LIMIT),
             cwd: String(r.worktree_path || ''),
             createdAt,
-            updatedAt: updatedAt > 1e12 ? Math.round(updatedAt / 1000) : updatedAt,
+            updatedAt,
             turns: Number(r.msg_count) || 0,
             status: 'completed',
             mode: String(r.chat_type || ''),
